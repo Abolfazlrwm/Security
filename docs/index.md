@@ -30,6 +30,20 @@ An older walkthrough GIF built from the captured runs in the
 [examples](https://github.com/Abolfazlrwm/Security/tree/main/examples)
 directory is [here](https://github.com/Abolfazlrwm/Security/blob/main/docs/demo.gif).
 
+## The finished product
+
+The pipeline's deliverable is a single self-contained HTML report — its
+styles are embedded, there is nothing to install, and it renders offline
+in any browser. A captured one is hosted right here, byte-for-byte as the
+tool wrote it:
+
+**[Open the live sample report](demo-report.html)** — or take the raw
+artifacts ([HTML](https://github.com/Abolfazlrwm/Security/blob/main/examples/recon-pipeline/report.html)
+· [Markdown](https://github.com/Abolfazlrwm/Security/blob/main/examples/recon-pipeline/report.md)
+· [JSON](https://github.com/Abolfazlrwm/Security/blob/main/examples/recon-pipeline/report.json))
+straight from the [examples](https://github.com/Abolfazlrwm/Security/tree/main/examples)
+directory, each with the exact command that produced it.
+
 ## The tools
 
 | Tool | Language | What it does | Tutorial |
@@ -64,8 +78,8 @@ $ python3 recon-pipeline/recon.py --domain example.com   # full report run
 
 Every pipeline run writes `report.html` — a self-contained, dark-themed
 report page that renders offline — plus `report.md`, `report.json` and the
-raw tool logs. See a captured one
-[here](https://github.com/Abolfazlrwm/Security/blob/main/examples/recon-pipeline/report.html).
+raw tool logs. See a captured one [rendered live](demo-report.html) or
+[as the raw HTML file](https://github.com/Abolfazlrwm/Security/blob/main/examples/recon-pipeline/report.html).
 
 ## CI/CD and quality gates
 

@@ -6,6 +6,10 @@ executing the tool with the command shown next to it, and the artifacts
 were only lightly touched to rewrite sandbox-absolute paths into
 repository-relative ones.
 
+The pipeline report (`recon-pipeline/report.html`) is also hosted
+rendered, exactly as the tool wrote it, on the project site:
+[open the live sample report](https://abolfazlrwm.github.io/Security/demo-report.html).
+
 | Artifact | Tool | Target | Notes |
 | --- | --- | --- | --- |
 | `dirbrute/local-run.txt` | dirbrute 1.1.1 | local demo webserver on `127.0.0.1:8080` | 13 paths found, wildcard baseline shown in the progress lines |
