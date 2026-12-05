@@ -106,6 +106,7 @@ class BuildReportTests(unittest.TestCase):
     def test_report_shape(self):
         report = port_scanner.build_report("example.com", "93.184.216.34", OPEN_PORT, 100)
         self.assertEqual(report["tool"], "port-scanner")
+        self.assertEqual(report["version"], port_scanner.__version__)
         self.assertEqual(report["target"], "example.com")
         self.assertEqual(report["ip"], "93.184.216.34")
         self.assertEqual(report["scanned"], 100)
