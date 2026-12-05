@@ -9,6 +9,8 @@ repository-relative ones.
 The pipeline report (`recon-pipeline/report.html`) is also hosted
 rendered, exactly as the tool wrote it, on the project site:
 [open the live sample report](https://abolfazlrwm.github.io/Security/demo-report.html).
+These captured sessions are likewise replayed interactively on the
+[tour page](https://abolfazlrwm.github.io/Security/tour.html).
 
 | Artifact | Tool | Target | Notes |
 | --- | --- | --- | --- |

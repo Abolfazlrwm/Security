@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interactive product tour - Security Toolkit</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#0d1117;color:#e6edf3;font:15px/1.6 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:34px 20px 48px}
+header h1{margin:0 0 6px;font-size:26px}
+header .meta{color:#8b949e;font-size:14px;max-width:62em}
+a{color:#58a6ff;text-decoration:none}
+a:hover{text-decoration:underline}
+.tour{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 10px}
+.tab{background:#161b22;border:1px solid #30363d;border-radius:999px;padding:5px 14px;font-size:13px;color:#c9d1d9;cursor:pointer;user-select:none}
+.tab small{color:#8b949e}
+.tab.active{background:#1f6feb33;border-color:#1f6feb;color:#fff}
+.ctlbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0}
+button{background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:8px;padding:6px 14px;font-size:14px;cursor:pointer}
+button:hover{background:#30363d}
+button.primary{background:#238636;border-color:#2ea043;color:#fff}
+.speed{color:#8b949e;font-size:13px;margin-left:auto}
+.label{font-size:13px;color:#8b949e;margin:2px 0 10px}
+.term{background:#010409;border:1px solid #30363d;border-radius:12px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.tbar{display:flex;align-items:center;gap:6px;background:#161b22;border-bottom:1px solid #30363d;padding:9px 14px}
+.dot{width:12px;height:12px;border-radius:50%}
+.r{background:#f85149}.y{background:#d29922}.g{background:#3fb950}
+.ttl{margin-left:10px;color:#8b949e;font:12px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.screen{margin:0;padding:16px 18px 20px;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;height:430px;overflow-y:auto;white-space:pre-wrap;word-break:break-word}
+.ln{min-height:1.55em}
+.cm{color:#7d8590}
+.cmd{color:#e6edf3}
+.cmd::before{content:"$ ";color:#3fb950;font-weight:700}
+.out{color:#c9d1d9}
+.ok{color:#3fb950}.info{color:#58a6ff}.warn{color:#d29922}.bad{color:#f85149}
+.cur{display:inline-block;width:8px;height:15px;background:#3fb950;vertical-align:-2px;animation:bl 1s steps(2) infinite}
+@keyframes bl{50%{opacity:0}}
+.foot{margin-top:26px;color:#8b949e;font-size:13px;border-top:1px solid #21262d;padding-top:14px}
+.note{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:10px 16px;margin:18px 0;color:#8b949e;font-size:13px}
+.note b{color:#c9d1d9}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Interactive product tour</h1>
+  <p class="meta">Nine tools, one page. Pick a tab and watch the tool run —
+  every line is the <b>verbatim captured output of a real execution</b>
+  (source files live in <a href="https://github.com/Abolfazlrwm/Security/tree/main/examples">examples/</a>,
+  each with the exact command that produced it). Nothing on this page is
+  simulated or hand-written.</p>
+</header>
+
+<div class="tour" id="tabs"></div>
+
+<div class="ctlbar">
+  <button id="play" class="primary">Run</button>
+  <button id="skip">Show all</button>
+  <button id="restart">Restart</button>
+  <button id="next">Next tool &#8594;</button>
+  <label style="font-size:13px;color:#8b949e"><input type="checkbox" id="auto"> auto-advance</label>
+  <span class="speed">speed <button id="spd" style="padding:3px 10px">1x</button></span>
+</div>
+
+<p class="label" id="desc"></p>
+
+<div class="term">
+  <div class="tbar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+  <span class="ttl" id="ttl">security-toolkit — tour</span></div>
+  <div class="screen" id="screen"></div>
+</div>
+
+<div class="note"><b>Honesty note:</b> this is a replay, not a live binary —
+the runs were captured on the author's machine and are shipped untouched in
+<a href="https://github.com/Abolfazlrwm/Security/tree/main/examples">examples/</a>.
+Want the real thing instead? The pipeline's finished HTML report is hosted
+<a href="demo-report.html">right here, byte-for-byte as the tool wrote it</a>.</div>
+
+<div class="foot">
+  <a href="https://github.com/Abolfazlrwm/Security">Source code</a> ·
+  <a href="demo-report.html">Live sample report</a> ·
+  <a href="https://github.com/Abolfazlrwm/Security/releases">Release binaries</a> ·
+  <a href="https://abolfazlrwm.github.io/Security/">Project home</a>
+</div>
+</div>
+
+<script>
+const DATA = {"subdomain-enum": {"name": "subdomain-enum", "lang": "Python", "desc": "Verified DNS brute-force enumeration of debian.org", "src": "subdomain-enum/run.txt", "lines": [{"k": "comment", "t": "# subdomain-enum - captured run against the public domain debian.org"}, {"k": "comment", "t": "# crt.sh was unreachable while this was captured (retries hit read"}, {"k": "comment", "t": "# timeouts), so the tool fell back to its DNS brute-force channel:"}, {"k": "comment", "t": "# every reported name was confirmed with a live A/AAAA query against"}, {"k": "comment", "t": "# public resolvers. The full result set is in debian.org.json."}, {"k": "out", "t": ""}, {"k": "cmd", "t": "python3 subdomain-enum/subdomain_enum.py debian.org \\"}, {"k": "out", "t": "    --format json --output examples/subdomain-enum/debian.org.json --threads 30"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stderr (progress) ------------------------------------------------------"}, {"k": "out", "t": "[*] target: debian.org (resolvers: 1.1.1.1, 8.8.8.8)"}, {"k": "out", "t": "[*] querying crt.sh certificate transparency logs ..."}, {"k": "out", "t": "[!] crt.sh request 1/3 failed: HTTP Error 502: Bad Gateway"}, {"k": "out", "t": "[!] crt.sh request 2/3 failed: HTTP Error 502: Bad Gateway"}, {"k": "out", "t": "[!] crt.sh request 3/3 failed: The read operation timed out"}, {"k": "out", "t": "[!] continuing without certificate transparency data"}, {"k": "out", "t": "[*] crt.sh contributed 0 candidate names"}, {"k": "out", "t": "[*] brute forcing 146 labels with 30 threads ..."}, {"k": "out", "t": "[*] DNS brute force confirmed 15 names"}, {"k": "out", "t": "[*] results written to examples/subdomain-enum/debian.org.json"}, {"k": "out", "t": "[*] done: 15 live subdomains, 0 stale crt.sh entries, 11.4s"}]}, "port-scanner": {"name": "port-scanner", "lang": "Python", "desc": "Top-100 TCP scan of scanme.nmap.org with banner grabbing", "src": "port-scanner/scanme-run.txt", "lines": [{"k": "comment", "t": "# port-scanner - captured run against scanme.nmap.org"}, {"k": "comment", "t": "# Nmap runs scanme.nmap.org as a public target that is explicitly"}, {"k": "comment", "t": "# allowed to be scanned - perfect for a demo capture. A curated"}, {"k": "comment", "t": "# top-100 list is scanned with banner grabbing enabled."}, {"k": "out", "t": ""}, {"k": "cmd", "t": "python3 port-scanner/port_scanner.py scanme.nmap.org --top 100"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stdout ----------------------------------------------------------------"}, {"k": "out", "t": "target scanme.nmap.org (45.33.32.156) - 100 ports scanned"}, {"k": "out", "t": ""}, {"k": "out", "t": "PORT      STATE   SERVICE         BANNER"}, {"k": "out", "t": "22/tcp    open    ssh             SSH-2.0-OpenSSH_6.6.1p1 Ubuntu-2ubuntu2.13"}, {"k": "out", "t": "80/tcp    open    http            (no banner)"}, {"k": "out", "t": ""}, {"k": "out", "t": "2 open of 100 scanned"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stderr ----------------------------------------------------------------"}, {"k": "out", "t": "[*] target: scanme.nmap.org (45.33.32.156) - authorized use only, scan what you own"}, {"k": "out", "t": "[*] scanning top 100 ports with 300 workers, 1.0s timeout"}, {"k": "out", "t": "[*] done: 2 open of 100 scanned in 1.7s"}]}, "web-audit": {"name": "web-audit", "lang": "Python", "desc": "TLS + security-header audit of example.com - graded F (22/100)", "src": "web-audit/example.com.txt", "lines": [{"k": "comment", "t": "# web-audit - captured run against example.com"}, {"k": "comment", "t": "# The IANA reserved documentation domain: a real TLS certificate"}, {"k": "comment", "t": "# and a real header set, but a textbook example of a server that"}, {"k": "comment", "t": "# ships none of the classic security headers - hence a low score."}, {"k": "out", "t": ""}, {"k": "cmd", "t": "python3 web-audit/web_audit.py example.com"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stdout ----------------------------------------------------------------"}, {"k": "out", "t": "[+] TLS certificate valid (39 day(s) left, issued by SSL Corporation)"}, {"k": "out", "t": "[!] HTTP->HTTPS redirect: http:// does not redirect to https:// (lands on http://example.com/)"}, {"k": "out", "t": "[+] HTTP 200 response (12 header name(s) received)"}, {"k": "out", "t": "[!] header strict-transport-security missing - enable HSTS once HTTPS is stable (prevents protocol downgrade)"}, {"k": "out", "t": "[!] header content-security-policy missing - start with a report-only CSP, then restrict script sources"}, {"k": "out", "t": "[!] header x-content-type-options missing - send nosniff to stop MIME-type sniffing"}, {"k": "out", "t": "[!] header x-frame-options missing - deny framing (DENY / SAMEORIGIN, or CSP frame-ancestors)"}, {"k": "out", "t": "[!] header referrer-policy missing - limit referrer leakage, e.g. strict-origin-when-cross-origin"}, {"k": "out", "t": "[!] header permissions-policy missing - restrict powerful browser features (camera, geolocation, ...)"}, {"k": "out", "t": "[*] Web audit score: 22/100 (grade F)"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stderr ----------------------------------------------------------------"}, {"k": "out", "t": "[*] target: https://example.com - authorized use only"}]}, "dirbrute": {"name": "dirbrute", "lang": "Go", "desc": "Directory brute force against the local demo webserver", "src": "dirbrute/local-run.txt", "lines": [{"k": "comment", "t": "# dirbrute - captured run"}, {"k": "comment", "t": "# Target: a small demo webserver running on 127.0.0.1:8080 with the"}, {"k": "comment", "t": "# file layout from examples/README.md. stdout holds the findings,"}, {"k": "comment", "t": "# stderr holds the progress lines."}, {"k": "out", "t": ""}, {"k": "cmd", "t": "./dirbrute/dirbrute -u http://127.0.0.1:8080/ -t 10"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stdout ----------------------------------------------------------------"}, {"k": "out", "t": "index.html (Status: 200) [Size: 96]"}, {"k": "out", "t": "robots.txt (Status: 200) [Size: 67]"}, {"k": "out", "t": "sitemap.xml (Status: 200) [Size: 199]"}, {"k": "out", "t": ".git/config (Status: 200) [Size: 104]"}, {"k": "out", "t": ".git/HEAD (Status: 200) [Size: 21]"}, {"k": "out", "t": "admin (Status: 301) [Size: 0]"}, {"k": "out", "t": "api (Status: 301) [Size: 0]"}, {"k": "out", "t": "api/v1 (Status: 301) [Size: 0]"}, {"k": "out", "t": "server-status (Status: 200) [Size: 57]"}, {"k": "out", "t": "uploads (Status: 301) [Size: 0]"}, {"k": "out", "t": "phpinfo.php (Status: 200) [Size: 30]"}, {"k": "out", "t": "backup.zip (Status: 200) [Size: 152]"}, {"k": "out", "t": ".env (Status: 200) [Size: 124]"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stderr ----------------------------------------------------------------"}, {"k": "out", "t": "[!] wildcard response detected (status 404, size 335), identical responses are skipped"}, {"k": "out", "t": "[*] 145 candidates queued with 10 workers"}, {"k": "out", "t": "[x] 145/145 checked, 13 findings"}]}, "hashcrack": {"name": "hashcrack", "lang": "Python", "desc": "Three sessions: plain lookup, rule chain, salted digest", "src": "hashcrack/demo-run.txt", "lines": [{"k": "comment", "t": "# hashcrack - captured runs"}, {"k": "comment", "t": "# Targets are digests of weak passwords created for this demo,"}, {"k": "comment", "t": "# see demo-hashes.txt. The bundled wordlist is used."}, {"k": "out", "t": ""}, {"k": "cmd", "t": "python3 hashcrack/hashcrack.py --hashes examples/hashcrack/demo-hashes.txt"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stdout ----------------------------------------------------------------"}, {"k": "out", "t": "[+] cracked b1b3773a05c0ed0176787a4f1574ff0075f7521e -> qwerty"}, {"k": "out", "t": "[+] cracked 6ca13d52ca70c883e0f0bb101e425a89e8624de51db2d2392593af6a84118090 -> abc123"}, {"k": "out", "t": "[+] cracked 482c811da5d5b4bc6d497ffa98491e38 -> password123"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stderr ----------------------------------------------------------------"}, {"k": "out", "t": "[*] using bundled wordlist hashcrack/wordlists/common-passwords.txt"}, {"k": "out", "t": "[*] 4 target(s) using md5, sha1, sha256"}, {"k": "out", "t": "[*] finished: 3/4 cracked, 78 candidates, 299,582 h/s, 0.0s"}, {"k": "comment", "t": "# exit code 1: one digest intentionally needs the rule engine"}, {"k": "out", "t": ""}, {"k": "out", "t": ""}, {"k": "cmd", "t": "python3 hashcrack/hashcrack.py --hash 0d491297649a8a4f7768f3e5784c52f1 \\"}, {"k": "out", "t": "    --rules capitalize,append4"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stdout ----------------------------------------------------------------"}, {"k": "out", "t": "[+] cracked 0d491297649a8a4f7768f3e5784c52f1 -> Password2024"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stderr ----------------------------------------------------------------"}, {"k": "out", "t": "[*] using bundled wordlist hashcrack/wordlists/common-passwords.txt"}, {"k": "out", "t": "[*] 1 target(s) using md5"}, {"k": "out", "t": "[*] rules ['capitalize', 'append4'] expand 78 words to ~780,000 candidates"}, {"k": "out", "t": "[*] finished: 1/1 cracked, 2,025 candidates, 389,433 h/s, 0.0s"}, {"k": "out", "t": ""}, {"k": "out", "t": ""}, {"k": "cmd", "t": "python3 hashcrack/hashcrack.py --hash 6b431529217a4ed5600c7d23247fdac4 \\"}, {"k": "out", "t": "    --salt salt123 --salt-position prefix"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stdout ----------------------------------------------------------------"}, {"k": "out", "t": "[+] cracked 6b431529217a4ed5600c7d23247fdac4 -> salt123admin"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stderr ----------------------------------------------------------------"}, {"k": "out", "t": "[*] using bundled wordlist hashcrack/wordlists/common-passwords.txt"}, {"k": "out", "t": "[*] 1 target(s) using md5"}, {"k": "out", "t": "[*] finished: 1/1 cracked, 12 candidates, 203,763 h/s, 0.0s"}]}, "jwt-analyzer": {"name": "jwt-analyzer", "lang": "Python", "desc": "Offline JWT audit - weak HS256 secret cracked, alg:none bypass", "src": "jwt-analyzer/run.txt", "lines": [{"k": "cmd", "t": "python3 jwt-analyzer/jwt_analyzer.py \"$(cat examples/jwt-analyzer/weak-hs256.txt)\""}, {"k": "out", "t": "[*] dictionary attack with 70 candidate secrets (built-in list)"}, {"k": "out", "t": "[*] analyzed HS256 token, 4 claims, 2 findings"}, {"k": "out", "t": "(stderr shown separately; stdout below)"}, {"k": "out", "t": ""}, {"k": "out", "t": "JWT analysis - alg HS256"}, {"k": "out", "t": ""}, {"k": "out", "t": "Header"}, {"k": "out", "t": "  alg         \"HS256\""}, {"k": "out", "t": "  typ         \"JWT\""}, {"k": "out", "t": ""}, {"k": "out", "t": "Claims"}, {"k": "out", "t": "  sub         \"admin\""}, {"k": "out", "t": "  role        \"admin\""}, {"k": "out", "t": "  iat         2025-01-01T00:00:00Z  (numeric 1735689600)"}, {"k": "out", "t": "  exp         2030-12-31T08:00:00Z  (numeric 1924934400)"}, {"k": "out", "t": ""}, {"k": "out", "t": "Signature"}, {"k": "out", "t": "  32 bytes of signature"}, {"k": "out", "t": "  dictionary attack: CRACKED -> 'secret123'"}, {"k": "out", "t": ""}, {"k": "out", "t": "Findings"}, {"k": "out", "t": "  [CRITICAL] weak HMAC secret cracked: 'secret123'"}, {"k": "out", "t": "             matched built-in list after 70 candidate(s)"}, {"k": "out", "t": "  [LOW     ] token lifetime is 2190 days"}, {"k": "out", "t": "             long-lived tokens widen the window for replay attacks"}, {"k": "out", "t": ""}, {"k": "out", "t": "Summary: 1 critical, 0 high, 0 medium, 1 low, 0 info"}, {"k": "out", "t": "exit code: 1 (critical findings)"}, {"k": "out", "t": ""}, {"k": "cmd", "t": "python3 jwt-analyzer/jwt_analyzer.py \"$(cat examples/jwt-analyzer/alg-none.txt)\""}, {"k": "out", "t": "(stderr shown separately; stdout below)"}, {"k": "out", "t": ""}, {"k": "out", "t": "JWT analysis - alg none"}, {"k": "out", "t": ""}, {"k": "out", "t": "Header"}, {"k": "out", "t": "  alg         \"none\""}, {"k": "out", "t": "  typ         \"JWT\""}, {"k": "out", "t": ""}, {"k": "out", "t": "Claims"}, {"k": "out", "t": "  sub         \"attacker\""}, {"k": "out", "t": "  role        \"admin\""}, {"k": "out", "t": ""}, {"k": "out", "t": "Signature"}, {"k": "out", "t": "  0 bytes of signature"}, {"k": "out", "t": ""}, {"k": "out", "t": "Findings"}, {"k": "out", "t": "  [CRITICAL] alg \"none\" - signature bypass"}, {"k": "out", "t": "             servers that skip verification accept this token from anyone"}, {"k": "out", "t": "  [HIGH    ] token never expires"}, {"k": "out", "t": "             no exp claim in the payload"}, {"k": "out", "t": ""}, {"k": "out", "t": "Summary: 1 critical, 1 high, 0 medium, 0 low, 0 info"}, {"k": "out", "t": "exit code: 1 (critical findings)"}]}, "takeover-check": {"name": "takeover-check", "lang": "Python", "desc": "Takeover fingerprints: ok, claimed and unresolved verdicts", "src": "takeover-check/run.txt", "lines": [{"k": "comment", "t": "# takeover-check - captured run"}, {"k": "comment", "t": "# Three verdict shapes: an ok host, a claimed CNAME (pages.github.com"}, {"k": "comment", "t": "# really points at the GitHub Pages farm) and an unresolvable name."}, {"k": "comment", "t": "# A vulnerable verdict is only produced when a CNAME fingerprint and"}, {"k": "comment", "t": "# a 404 signature line up - none of these hosts are vulnerable."}, {"k": "out", "t": ""}, {"k": "cmd", "t": "python3 takeover-check/takeover_check.py -f examples/takeover-check/hosts.txt"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stdout ----------------------------------------------------------------"}, {"k": "out", "t": "[=] ok          example.com no takeover fingerprint"}, {"k": "out", "t": "[~] claimed     pages.github.com -> GitHub Pages (CNAME github.github.io) content served, no takeover signature"}, {"k": "out", "t": "[?] unresolved  missing-xyz-12345.example.com DNS lookup failed (check for a dangling CNAME at the DNS provider)"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stderr ----------------------------------------------------------------"}, {"k": "out", "t": "[*] checking 3 host(s) with 10 threads - authorized use only"}, {"k": "out", "t": "[*] done: 0 vulnerable, 1 claimed/no-http, 1 unresolved, 0.0s"}, {"k": "out", "t": "[!] fingerprints are heuristics - verify a hit manually before reporting anything"}]}, "cve-lookup": {"name": "cve-lookup", "lang": "Python", "desc": "NVD lookup chained from the port-scan JSON + one CVE deep dive", "src": "cve-lookup/run.txt", "lines": [{"k": "out", "t": "=== 1. chain a port-scanner JSON report into the CVE lookup ==="}, {"k": "out", "t": ""}, {"k": "cmd", "t": "python3 port-scanner/port_scanner.py scanme.nmap.org --ports 22,80 --format json --output scan.json"}, {"k": "out", "t": "[*] target: scanme.nmap.org (45.33.32.156) - authorized use only, scan what you own"}, {"k": "out", "t": "[*] scanning 2 ports from spec with 200 workers, 1.0s timeout"}, {"k": "out", "t": "[*] done: 2 open of 2 scanned in 1.3s"}, {"k": "out", "t": "(the captured JSON report is examples/cve-lookup/scan.json)"}, {"k": "out", "t": ""}, {"k": "cmd", "t": "python3 cve-lookup/cve_lookup.py --from-scan examples/cve-lookup/scan.json --max-results 5"}, {"k": "out", "t": "[*] 1 NVD query(ies) to run, pacing at 6.0s intervals"}, {"k": "out", "t": "[*] done: 5 CVE(s) shown, 1 CISA KEV, 0 error(s)"}, {"k": "out", "t": "(stderr shown separately; stdout below)"}, {"k": "out", "t": ""}, {"k": "out", "t": "CVE lookup - 1 query(ies)"}, {"k": "out", "t": ""}, {"k": "out", "t": "== SSH-2.0-OpenSSH_6.6.1p1 Ubuntu-2ubuntu2.13  [cpe:2.3:a:openbsd:openssh:6.6.1:*:*:*:*:*:*:*]"}, {"k": "out", "t": "   CVE-2026-123158   8.1   HIGH      (CWE-394)  [CISA KEV]"}, {"k": "out", "t": "       sshd in OpenSSH before 10.6p2 on Linux, when musl libc is used without PAM, lacks a workaroun..."}, {"k": "out", "t": "   CVE-2016-1908     9.8   CRITICAL  (CWE-287)"}, {"k": "out", "t": "       The client in OpenSSH before 7.2 mishandles failed cookie generation for untrusted X11 forwar..."}, {"k": "out", "t": "   CVE-2023-38408    9.8   CRITICAL  (CWE-428)"}, {"k": "out", "t": "       The PKCS#11 feature in ssh-agent in OpenSSH before 9.3p2 has an insufficiently trustworthy se..."}, {"k": "out", "t": "   CVE-2015-5600     8.1   HIGH      (CWE-264)"}, {"k": "out", "t": "       The kbdint_next_device function in auth2-chall.c in sshd in OpenSSH through 6.9 does not prop..."}, {"k": "out", "t": "   CVE-2015-8325     7.8   HIGH      (CWE-264)"}, {"k": "out", "t": "       The do_setup_env function in session.c in sshd in OpenSSH through 7.2p2, when the UseLogin fe..."}, {"k": "out", "t": ""}, {"k": "out", "t": "Summary: 5 CVE(s) shown, 1 on the CISA KEV list, 2 critical, 3 high"}, {"k": "out", "t": "exit code: 0"}, {"k": "out", "t": ""}, {"k": "out", "t": "=== 2. fetch a single CVE by id ==="}, {"k": "out", "t": ""}, {"k": "cmd", "t": "python3 cve-lookup/cve_lookup.py --cve CVE-2021-44228 --max-results 1"}, {"k": "out", "t": "CVE lookup - 1 query(ies)"}, {"k": "out", "t": ""}, {"k": "out", "t": "== CVE-2021-44228"}, {"k": "out", "t": "   CVE-2021-44228    10.0  CRITICAL  (CWE-20)  [CISA KEV]"}, {"k": "out", "t": "       Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1..."}, {"k": "out", "t": ""}, {"k": "out", "t": "Summary: 1 CVE(s) shown, 1 on the CISA KEV list, 1 critical, 0 high"}, {"k": "out", "t": "exit code: 0"}]}, "recon-pipeline": {"name": "recon-pipeline", "lang": "Python", "desc": "The full pipeline: four tools, one consolidated report", "src": "recon-pipeline/run.txt", "lines": [{"k": "comment", "t": "# recon-pipeline - captured run"}, {"k": "comment", "t": "# Same local demo webserver as examples/dirbrute/local-run.txt."}, {"k": "comment", "t": "# The host was passed with --hosts, so the subdomain phase is"}, {"k": "comment", "t": "# recorded as skipped; the port scan, web audit and dirbrute"}, {"k": "comment", "t": "# phases ran against the demo server (pipeline 1.3.0)."}, {"k": "comment", "t": "# report.html is the self-contained dark-themed report -"}, {"k": "comment", "t": "# open it in a browser."}, {"k": "out", "t": ""}, {"k": "cmd", "t": "python3 recon-pipeline/recon.py --hosts 127.0.0.1 \\"}, {"k": "out", "t": "    --url http://127.0.0.1:8080 --scheme http --output-dir reports"}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stdout ----------------------------------------------------------------"}, {"k": "out", "t": ""}, {"k": "out", "t": ""}, {"k": "out", "t": "-- stderr ----------------------------------------------------------------"}, {"k": "out", "t": "[*] work directory: reports/http-127.0.0.1-8080-20261116-134542"}, {"k": "out", "t": "[*] phase 2/4: port scan on 1 host(s) ..."}, {"k": "out", "t": "[*]   scanning 127.0.0.1"}, {"k": "out", "t": "[*]   1 open port(s) on 127.0.0.1"}, {"k": "out", "t": "[*] phase 3/4: web audit on 1 URL(s) ..."}, {"k": "out", "t": "[*]   auditing http://127.0.0.1:8080"}, {"k": "out", "t": "[*]   http://127.0.0.1:8080 scored 3/100 (grade F)"}, {"k": "out", "t": "[*] phase 4/4: directory brute force on 1 host(s) ..."}, {"k": "out", "t": "[*]   scanning http://127.0.0.1:8080"}, {"k": "out", "t": "[*]   13 findings on http://127.0.0.1:8080"}, {"k": "out", "t": "[*] report written to reports/http-127.0.0.1-8080-20261116-134542/report.html (+ report.md, report.json) (2.6s total)"}]}};
+const KEYS = Object.keys(DATA);
+let idx = 0, li = 0, ci = 0, timer = null, playing = false, speed = 1;
+
+const tabs = document.getElementById('tabs');
+KEYS.forEach((k, i) => {
+  const b = document.createElement('button');
+  b.className = 'tab';
+  b.innerHTML = DATA[k].name + ' <small>' + DATA[k].lang + '</small>';
+  b.onclick = () => select(i);
+  tabs.appendChild(b);
+});
+
+const screen = document.getElementById('screen');
+const playBtn = document.getElementById('play');
+
+function cls(t) {
+  if (t.includes('[+]') || t.includes('CRACKED') || t.includes('FOUND')) return 'ln out ok';
+  if (t.includes('[*]')) return 'ln out info';
+  if (t.includes('[!]')) return 'ln out warn';
+  if (t.includes('VULNERABLE') || t.includes('[FATAL]') || t.includes('grade F')) return 'ln out bad';
+  return 'ln out';
+}
+
+function lineNode(kind, text) {
+  const d = document.createElement('div');
+  d.className = kind === 'cmd' ? 'ln cmd' : kind === 'comment' ? 'ln cm' : cls(text);
+  d.textContent = text;
+  return d;
+}
+
+function load(i) {
+  stop();
+  idx = i; li = 0; ci = 0;
+  screen.innerHTML = '';
+  const t = DATA[KEYS[idx]];
+  document.getElementById('ttl').textContent = 'security-toolkit — ' + t.name;
+  document.getElementById('desc').innerHTML = '<b>' + t.name + '</b> — ' + t.desc +
+    ' · source capture: <code>' + t.src + '</code>';
+  [...tabs.children].forEach((b, j) => b.classList.toggle('active', j === idx));
+  screen.appendChild(lineNode('cmd', t.lines[0].t));
+  li = 1; ci = 0;
+  const cur = document.createElement('span'); cur.className = 'cur'; cur.id = 'cur';
+  screen.appendChild(cur);
+  scroll();
+}
+
+function tick() {
+  const t = DATA[KEYS[idx]];
+  if (li >= t.lines.length) { finish(); return; }
+  const L = t.lines[li];
+  const cur = document.getElementById('cur');
+  if (L.k === 'cmd' || ci === 0) {
+    // reveal command lines and short output lines progressively
+    if (L.k === 'cmd') {
+      const partial = L.t.slice(0, ci + 2);
+      const node = lineNode('cmd', partial);
+      const old = screen.querySelectorAll('.cmd')[screen.querySelectorAll('.cmd').length - 1];
+      if (old && old.textContent !== '') old.replaceWith(node); else screen.insertBefore(node, cur);
+      ci += 2;
+      if (ci >= L.t.length) { ci = 0; li++; }
+    } else {
+      const node = lineNode(L.k === 'comment' ? 'comment' : 'out', L.t);
+      screen.insertBefore(node, cur);
+      li++; ci = 0;
+    }
+  }
+  scroll();
+}
+
+function finish() {
+  const t = DATA[KEYS[idx]];
+  const cur = document.getElementById('cur');
+  if (cur) cur.remove();
+  const mark = document.createElement('div');
+  mark.className = 'ln cm';
+  mark.textContent = '— end of capture (' + t.lines.length + ' lines) —';
+  screen.appendChild(mark);
+  stop();
+  const auto = document.getElementById('auto');
+  if (auto.checked) { setTimeout(() => select((idx + 1) % KEYS.length), 1200); start(); }
+}
+
+function scroll() { screen.scrollTop = screen.scrollHeight; }
+
+function start() {
+  if (playing) return;
+  playing = true; playBtn.textContent = 'Pause';
+  const ms = Math.max(8, Math.round(24 / speed));
+  timer = setInterval(tick, ms);
+}
+
+function stop() {
+  playing = false; playBtn.textContent = 'Run';
+  if (timer) { clearInterval(timer); timer = null; }
+}
+
+function select(i) { load(i); if (playing || true) start(); }
+
+playBtn.onclick = () => playing ? stop() : start();
+document.getElementById('skip').onclick = () => {
+  stop();
+  const t = DATA[KEYS[idx]];
+  screen.innerHTML = '';
+  t.lines.forEach(L => screen.appendChild(lineNode(L.k === 'cmd' ? 'cmd' : L.k === 'comment' ? 'comment' : 'out', L.t)));
+  const mark = document.createElement('div');
+  mark.className = 'ln cm';
+  mark.textContent = '— end of capture (' + t.lines.length + ' lines) —';
+  screen.appendChild(mark);
+  scroll();
+};
+document.getElementById('restart').onclick = () => { load(idx); start(); };
+document.getElementById('next').onclick = () => { select((idx + 1) % KEYS.length); };
+document.getElementById('spd').onclick = (e) => {
+  speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
+  e.target.textContent = speed + 'x';
+  if (playing) { stop(); start(); }
+};
+
+select(0);
+</script>
+</body>
+</html>

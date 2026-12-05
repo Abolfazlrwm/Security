@@ -31,7 +31,9 @@ An older walkthrough GIF assembled from the captured runs in
 
 Prefer judging the finished product rather than the process? Open the
 [live rendered pipeline report](https://abolfazlrwm.github.io/Security/demo-report.html)
-— the exact `report.html` file the recon pipeline writes, hosted as-is.
+— the exact `report.html` file the recon pipeline writes, hosted as-is —
+or take the [interactive product tour](https://abolfazlrwm.github.io/Security/tour.html):
+all nine tools, replayed line-by-line from the captured real runs.
 
 ## Tools
 

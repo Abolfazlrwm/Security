@@ -38,11 +38,13 @@ styles are embedded, there is nothing to install, and it renders offline
 in any browser. A captured one is hosted right here, byte-for-byte as the
 tool wrote it:
 
-**[Open the live sample report](demo-report.html)** — or take the raw
-artifacts ([HTML](https://github.com/Abolfazlrwm/Security/blob/main/examples/recon-pipeline/report.html)
+**[Open the live sample report](demo-report.html)** — or watch the
+[interactive product tour](tour.html), which replays all nine tools
+line-by-line from the captured real runs. The raw artifacts
+([HTML](https://github.com/Abolfazlrwm/Security/blob/main/examples/recon-pipeline/report.html)
 · [Markdown](https://github.com/Abolfazlrwm/Security/blob/main/examples/recon-pipeline/report.md)
 · [JSON](https://github.com/Abolfazlrwm/Security/blob/main/examples/recon-pipeline/report.json))
-straight from the [examples](https://github.com/Abolfazlrwm/Security/tree/main/examples)
+sit in the [examples](https://github.com/Abolfazlrwm/Security/tree/main/examples)
 directory, each with the exact command that produced it.
 
 ## The tools
