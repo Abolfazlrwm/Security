@@ -18,6 +18,7 @@ Tools: `cve-lookup` · `dirbrute` · `hashcrack` · `jwt-analyzer` · `port-scan
 
 ## hashcrack
 
+- **hashcrack-v1.3.0** — 2026-12-05 — **Two new mutation rules** — `leet2` keeps every classic leet mapping and adds `b→8`, `g→9`, `l→1` and `z→2`, and `append-year` appends the 41 common years 1990–2030; both compose with the existing chain syntax (`leet2,append-year` expands 78 words to 3,198 candidates). [release](https://github.com/Abolfazlrwm/Security/releases/tag/hashcrack-v1.3.0)
 - **hashcrack-v1.2.0** — 2026-11-16 — **SHA-512 support** — hashcrack now cracks SHA-512 digests alongside; MD5, SHA-1 and SHA-256. 128-character digests are auto-detected as [release](https://github.com/Abolfazlrwm/Security/releases/tag/hashcrack-v1.2.0)
 - **hashcrack-v1.1.1** — 2026-11-13 — **Built-in default wordlist** - when no wordlist file is reachable, hashcrack now falls back to a built-in 78-entry password list instead of refusing to run. This makes the standalone binary work out of the box; file-based wordlists also skip blank lines and … [release](https://github.com/Abolfazlrwm/Security/releases/tag/hashcrack-v1.1.1)
 - **hashcrack-v1.1.0** — 2026-11-12 — New examples/hashcrack/ directory with a demo target file (demo-hashes.txt) and three captured sessions (demo-run.txt): plain wordlist lookup across MD5/SHA-1/SHA-256, the `capitalize,append4` rule chain, and a salted digest with `--salt-position prefix` … [release](https://github.com/Abolfazlrwm/Security/releases/tag/hashcrack-v1.1.0)

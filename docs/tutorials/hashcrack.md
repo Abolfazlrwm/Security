@@ -47,10 +47,12 @@ Rules apply in order to every wordlist entry:
 | `upper` | `secret` → `SECRET` |
 | `capitalize` | `secret` → `Secret` |
 | `reverse` | `secret` → `terces` |
-| `leet` | `secret` → `s3cr3t` |
+| `leet` | `secret` → `53cr37` |
+| `leet2` | heavy leet — keeps every `leet` mapping and adds `b→8`, `g→9`, `l→1`, `z→2` (`gaze` → `9423`) |
 | `append1` | appends `0`–`9` (10 variants) |
 | `append2` | appends `00`–`99` (100 variants) |
 | `append4` | appends `0000`–`9999` (10,000 variants) |
+| `append-year` | appends the years `1990`–`2030` (41 variants) |
 
 Chains multiply: `capitalize,append4` turns 78 bundled words into
 ~780,000 candidates — the progress line shows the math, as captured in

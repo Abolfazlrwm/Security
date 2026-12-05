@@ -47,9 +47,11 @@ $ python3 hashcrack.py --hashes targets.txt --rules append2 -o found.txt
 | `capitalize` | `Pass` |
 | `reverse` | `ssap` |
 | `leet` | `p455` |
+| `leet2` | `p455` — heavy leet on top of `leet`, adds `b→8, g→9, l→1, z→2` (`gaze` → `9423`) |
 | `append1` | `pass0` ... `pass9` |
 | `append2` | `pass00` ... `pass99` |
 | `append4` | `pass0000` ... `pass9999` |
+| `append-year` | `pass1990` ... `pass2030` |
 
 ## Options
 

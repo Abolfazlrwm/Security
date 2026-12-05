@@ -10,7 +10,7 @@ hashing is CPU bound, so the loop stays single threaded on purpose.
 
 from __future__ import annotations
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 import argparse
 import hashlib
@@ -19,13 +19,14 @@ import time
 from pathlib import Path
 
 TOOL_NAME = "hashcrack"
-TOOL_VERSION = "1.2.0"
+TOOL_VERSION = "1.3.0"
 
 ALGOS = ("md5", "sha1", "sha256", "sha512")
 ALGO_BY_LENGTH = {32: "md5", 40: "sha1", 64: "sha256", 128: "sha512"}
 LENGTH_BY_ALGO = {v: k for k, v in ALGO_BY_LENGTH.items()}
 
 LEET = str.maketrans({"a": "4", "e": "3", "i": "1", "o": "0", "s": "5", "t": "7"})
+LEET2 = {**LEET, **str.maketrans({"b": "8", "g": "9", "l": "1", "z": "2"})}
 
 RULES = {
     "lower": lambda w: [w.lower()],
@@ -33,9 +34,11 @@ RULES = {
     "capitalize": lambda w: [w.capitalize()],
     "reverse": lambda w: [w[::-1]],
     "leet": lambda w: [w.translate(LEET)],
+    "leet2": lambda w: [w.translate(LEET2)],
     "append1": lambda w: [w + str(d) for d in range(10)],
     "append2": lambda w: [w + f"{d:02d}" for d in range(100)],
     "append4": lambda w: [w + f"{d:04d}" for d in range(10000)],
+    "append-year": lambda w: [w + str(y) for y in range(1990, 2031)],
 }
 
 DEFAULT_WORDLIST = Path(__file__).resolve().parent / "wordlists" / "common-passwords.txt"

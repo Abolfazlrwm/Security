@@ -29,6 +29,20 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(hashcrack.variants("secret", ["reverse"]), ["terces"])
         self.assertEqual(hashcrack.variants("secret", ["leet"]), ["53cr37"])
 
+    def test_leet2_extends_leet(self):
+        # heavy leet keeps every base mapping (s->5, e->3, t->7) and adds
+        # b->8, g->9, l->1, z->2
+        self.assertEqual(hashcrack.variants("gaze", ["leet2"]), ["9423"])
+        self.assertEqual(hashcrack.variants("blaze", ["leet2"]), ["81423"])
+        # words without the extra letters fall back to the plain leet result
+        self.assertEqual(hashcrack.variants("secret", ["leet2"]), ["53cr37"])
+
+    def test_append_year(self):
+        years = hashcrack.variants("pw", ["append-year"])
+        self.assertEqual(years[0], "pw1990")
+        self.assertEqual(years[-1], "pw2030")
+        self.assertEqual(len(years), 41)
+
     def test_append_rules_expand(self):
         self.assertEqual(hashcrack.variants("pw", ["append1"]),
                          [f"pw{d}" for d in range(10)])
