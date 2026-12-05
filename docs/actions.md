@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/Abolfazlrwm/Security/actions/workflows/ci.yml/badge.svg)](https://github.com/Abolfazlrwm/Security/actions/workflows/ci.yml)
 [![Release binaries](https://github.com/Abolfazlrwm/Security/actions/workflows/release.yml/badge.svg)](https://github.com/Abolfazlrwm/Security/actions/workflows/release.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Abolfazlrwm/Security/badge)](https://api.securityscorecards.dev/projects/github.com/Abolfazlrwm/Security)
 
 Every commit is checked by a three-job CI pipeline and every release tag
 builds downloadable binaries — no manual build steps, no manually uploaded
@@ -16,10 +17,14 @@ finished products land on
 | --- | --- | --- | --- |
 | CI | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | push to `main`, pull requests to `main`, manual dispatch | Byte-compiles and smoke-tests the Python tools on 3.11 and 3.12, lints and builds dirbrute on Linux, macOS and Windows, then runs the full integration harness |
 | Release binaries | [.github/workflows/release.yml](../.github/workflows/release.yml) | tags `dirbrute-v*`, `subdomain-enum-v*`, `hashcrack-v*`, `port-scanner-v*`, `takeover-check-v*`, `web-audit-v*`, `jwt-analyzer-v*`, `cve-lookup-v*` | Builds standalone binaries for every supported platform, smoke-tests each one, and attaches them plus sha256 checksums to the GitHub release |
+| Scorecard supply-chain security | [.github/workflows/scorecard.yml](../.github/workflows/scorecard.yml) | weekly schedule (Tuesdays), pushes to `main`, manual dispatch | Runs the OpenSSF Scorecard check set over the repository and publishes the results to code scanning and securityscorecards.dev |
 
-Both workflows stick to first-party actions — `actions/checkout`,
-`actions/setup-python`, `actions/setup-go`, `actions/upload-artifact`,
-`actions/download-artifact` and `softprops/action-gh-release`.
+The build and release workflows stick to first-party actions —
+`actions/checkout`, `actions/setup-python`, `actions/setup-go`,
+`actions/upload-artifact`, `actions/download-artifact` and
+`softprops/action-gh-release`. The scorecard workflow adds
+`ossf/scorecard-action` (OpenSSF) and reuses the CodeQL action to publish
+its SARIF results.
 
 ## Pipeline
 
@@ -129,9 +134,24 @@ $ sha256sum -c checksums.txt
 $ ./dirbrute-1.2.0-linux-amd64 -u https://target/ -t 30
 ```
 
+## Supply-chain scorecard in detail
+
+Once a week (and on every push to `main`) the Scorecard workflow runs the
+[OpenSSF Scorecard](https://securityscorecards.dev) check set over the
+repository — dependency-update policy, workflow token permissions, pinned
+dependencies, release provenance and more. Results are published two ways:
+
+- as SARIF into **Security → Code scanning**, next to the CodeQL findings,
+- to [securityscorecards.dev](https://api.securityscorecards.dev/projects/github.com/Abolfazlrwm/Security),
+  where the badge at the top of this page and of the README reads the score.
+
+The run itself is least-privileged: the job starts with `permissions:
+read-all` and only the publish step elevates to `security-events: write` and
+`id-token: write` for keyless OIDC publishing.
+
 ## Monitoring
 
-- **Badges** — the two badges at the top of this page and of the
+- **Badges** — the badges at the top of this page and of the
   [README](../README.md) always reflect the latest run of each workflow.
 - **Run history** — [Actions](https://github.com/Abolfazlrwm/Security/actions)
   keeps the full log of every job, including the smoke-test output of each

@@ -12,6 +12,7 @@ binary and is exercised by unit + integration tests on every push.
 
 [![CI](https://github.com/Abolfazlrwm/Security/actions/workflows/ci.yml/badge.svg)](https://github.com/Abolfazlrwm/Security/actions/workflows/ci.yml)
 [![Release binaries](https://github.com/Abolfazlrwm/Security/actions/workflows/release.yml/badge.svg)](https://github.com/Abolfazlrwm/Security/actions/workflows/release.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Abolfazlrwm/Security/badge)](https://api.securityscorecards.dev/projects/github.com/Abolfazlrwm/Security)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Abolfazlrwm/Security/blob/main/LICENSE)
 
 > **Authorized use only.** These tools are meant for education, CTFs and
