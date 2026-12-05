@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 TOOL_NAME = "port-scanner"
-TOOL_VERSION = "1.0.0"
+TOOL_VERSION = __version__
 
 DEFAULT_TOP = 100
 DEFAULT_TIMEOUT = 1.0
