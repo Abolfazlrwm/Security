@@ -12,6 +12,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOOL_PATH = REPO_ROOT / "jwt-analyzer" / "jwt_analyzer.py"
@@ -205,7 +206,7 @@ class CollectFindingsTests(unittest.TestCase):
             decoded["header"], decoded["payload"], NOW,
             {"cracked": True, "secret": "secret123", "label": "built-in list",
              "tried": 70}, None)
-        self.assertTrue(any(f["severity"] == "critical" and "secret123" in f["title"]
+        self.assertTrue(any(f["severity"] == "critical" and "weak HMAC secret" in f["title"]
                             for f in findings))
 
 
@@ -218,6 +219,24 @@ class AnalyzeTests(unittest.TestCase):
         self.assertEqual(report["claims"]["sub"], "admin")
         self.assertIn("summary", report)
         self.assertIn("findings", report)
+
+    def test_matching_key_is_never_copied_into_report(self):
+        # Simulate the result at the analysis/report boundary; no key search needed.
+        marker = "synthetic-key-not-for-output"
+        token = make_token({"exp": 1_900_000_000})
+        with patch.object(jwt_analyzer, "crack_secret", return_value=marker):
+            report = jwt_analyzer.analyze(token, None, None, False, NOW)
+        self.assertTrue(report["secret_check"]["cracked"])
+        self.assertEqual(report["summary"]["critical"], 1)
+        self.assertIsNone(report["secret_check"]["secret"])
+        self.assertNotIn(marker, json.dumps(report))
+        self.assertNotIn(marker, jwt_analyzer.render_report(report))
+
+    def test_malformed_segment_diagnostic_does_not_echo_input(self):
+        marker = "synthetic-input!"
+        with self.assertRaises(ValueError) as raised:
+            jwt_analyzer.decode_token(marker + ".e30.")
+        self.assertNotIn(marker, str(raised.exception))
 
     def test_exit_path_marks_critical(self):
         token = make_token({"sub": "x"}, alg="none")

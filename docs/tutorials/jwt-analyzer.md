@@ -24,11 +24,11 @@ JWT analysis - alg HS256
 ...
 Signature
   32 bytes of signature
-  dictionary attack: CRACKED -> 'secret123'
+  dictionary attack: CRACKED (key withheld)
 
 Findings
-  [CRITICAL] weak HMAC secret cracked: 'secret123'
-             matched built-in list after 70 candidate(s)
+  [CRITICAL] weak HMAC secret matched
+             rotate the signing key; its value is withheld from this report
   [LOW     ] token lifetime is 2190 days
              long-lived tokens widen the window for replay attacks
 
@@ -98,6 +98,10 @@ agree on what "expired" means. Without it, the current time is used.
 ```console
 $ python3 jwt-analyzer/jwt_analyzer.py "$TOKEN" --format json -o report.json
 ```
+
+A match is reported without the signing key (`secret_check.secret` is null).
+Decoded headers and claims may still be sensitive. The linked example captures
+are historical v1.0.0 output from synthetic tokens.
 
 The JSON report carries `algorithm`, `header`, `claims`,
 `signature_verified`, the `secret_check` result, the full `findings` array

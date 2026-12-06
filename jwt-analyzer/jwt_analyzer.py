@@ -77,7 +77,7 @@ def b64url_decode(segment: str) -> bytes:
         return base64.b64decode(padded.encode("ascii"), altchars=b"-_",
                                 validate=True)
     except (binascii.Error, ValueError, UnicodeEncodeError):
-        raise ValueError(f"invalid base64url segment: {segment[:24]!r}") from None
+        raise ValueError("invalid base64url segment") from None
 
 
 def decode_token(token: str) -> dict:
@@ -225,9 +225,8 @@ def collect_findings(header: dict, payload: dict, now: float,
             f"kid={kid!r} may enable path traversal or injection in key lookup")
 
     if secret_result.get("cracked"):
-        add("critical", f"weak HMAC secret cracked: {secret_result['secret']!r}",
-            f"matched {secret_result['label']} after "
-            f"{secret_result['tried']} candidate(s)")
+        add("critical", "weak HMAC secret matched",
+            "rotate the signing key; its value is withheld from this report")
     elif signature_verified is False:
         add("high", "signature does not match the provided secret",
             "either the token was tampered with or the wrong secret was given")
@@ -288,8 +287,8 @@ def analyze(token: str, secret: str | None, wordlist: str | None,
             info(f"dictionary attack with {len(secrets)} candidate secrets ({label})")
             cracked = crack_secret(decoded["signing_input"], decoded["signature"],
                                    alg, secrets)
-            secret_result = {"cracked": cracked is not None, "secret": cracked,
-                             "label": label, "tried": len(secrets)}
+            # Keep the legacy field null; never put signing material in a report.
+            secret_result.update(cracked=cracked is not None, label=label, tried=len(secrets))
 
     findings = collect_findings(header, payload, now, secret_result,
                                 signature_verified)
@@ -351,7 +350,7 @@ def render_report(report: dict) -> str:
         lines.append("  matches the provided secret: NO")
     secret_result = report["secret_check"]
     if secret_result.get("cracked"):
-        lines.append(f"  dictionary attack: CRACKED -> {secret_result['secret']!r}")
+        lines.append("  dictionary attack: CRACKED (key withheld)")
     elif secret_result.get("tried"):
         lines.append(f"  dictionary attack: not cracked "
                      f"({secret_result['tried']} candidates tried)")

@@ -246,7 +246,8 @@ def test_jwt_analyzer() -> None:
                        "iat": 1735689600, "exp": 1924934400}, "secret123")
     proc = run([sys.executable, str(script), weak])
     check("weak HMAC secret is cracked", proc.returncode == 1
-          and "CRACKED" in proc.stdout and "'secret123'" in proc.stdout,
+          and "CRACKED" in proc.stdout and "CRITICAL" in proc.stdout
+          and "secret123" not in proc.stdout + proc.stderr,
           proc.stdout[-160:])
 
     none_token = make_token({"sub": "attacker", "role": "admin"}, "unused",

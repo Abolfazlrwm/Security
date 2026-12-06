@@ -18,8 +18,7 @@ Uses only the Python standard library (3.8+). No network requests.
   with a constant-time comparison.
 - **Weak-secret dictionary attack** — 70+ built-in candidates
   (`secret`, `your-256-bit-secret`, `keyboard cat`, `changeme`, ...) plus
-  an optional `--wordlist` file; the cracked secret is printed in the
-  report and marked CRITICAL.
+  an optional `--wordlist` file; matches are marked CRITICAL without copying the signing key into the report.
 - **alg=none detection** — the signature-bypass classic is flagged
   CRITICAL, along with tokens that declare no algorithm at all.
 - **Key-header injection warnings** — `jku`, `jwk` and `x5u` headers, and
@@ -56,18 +55,24 @@ Claims
 
 Signature
   32 bytes of signature
-  dictionary attack: CRACKED -> 'secret123'
+  dictionary attack: CRACKED (key withheld)
 
 Findings
-  [CRITICAL] weak HMAC secret cracked: 'secret123'
-             matched built-in list after 70 candidate(s)
+  [CRITICAL] weak HMAC secret matched
+             rotate the signing key; its value is withheld from this report
   [LOW     ] token lifetime is 2190 days
              long-lived tokens widen the window for replay attacks
 
 Summary: 1 critical, 0 high, 0 medium, 1 low, 0 info
 ```
 
-A captured run with both a cracked token and an `alg=none` token is in
+In JSON, `secret_check.cracked` indicates a match; the legacy
+`secret_check.secret` field is always `null`. Headers and claims can still
+contain personal or confidential data. Treat full reports as sensitive.
+If an older report contains a real signing key, rotate the key and restrict
+access to copies of that report.
+
+A historical v1.0.0 capture with both a demo token and an `alg=none` token is in
 [examples/jwt-analyzer/](../examples/jwt-analyzer/).
 
 ## Severity model
