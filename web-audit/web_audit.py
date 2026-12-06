@@ -20,7 +20,6 @@ from __future__ import annotations
 __version__ = "1.0.0"
 
 import argparse
-import http.cookies
 import json
 import re
 import socket
@@ -31,6 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Iterable
 
 TOOL_NAME = "web-audit"
 TOOL_VERSION = "1.0.0"
@@ -114,8 +114,11 @@ def evaluate_headers(headers: dict[str, str]) -> list[dict]:
     findings: list[dict] = []
     for name, advice in REQUIRED_HEADERS:
         value = headers.get(name)
-        if value:
-            findings.append({"check": name, "status": "ok", "detail": value.strip()[:80]})
+        if value and value.strip():
+            # This checks presence, not policy quality. CSP can contain nonces
+            # and private reporting URLs; do not copy it into shareable reports.
+            detail = "present" if name == "content-security-policy" else value.strip()[:80]
+            findings.append({"check": name, "status": "ok", "detail": detail})
         else:
             findings.append({"check": name, "status": "missing", "detail": advice})
     server = headers.get("server", "")
@@ -132,28 +135,29 @@ def evaluate_headers(headers: dict[str, str]) -> list[dict]:
     return findings
 
 
-def cookie_findings(headers: dict[str, str]) -> list[str]:
-    """Report cookies that miss Secure / HttpOnly / SameSite."""
+def cookie_findings(fields: Iterable[str]) -> list[str]:
+    """Inspect attributes per Set-Cookie field, without retaining cookie values."""
     issues: list[str] = []
-    for raw in headers.get("set-cookie", "").split(","):
-        raw = raw.strip()
-        if not raw or "=" not in raw:
+    for field in fields:
+        pair, *attributes = field.split(";")
+        name, sep, _ = pair.strip().partition("=")
+        if not sep or not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name):
             continue
-        try:
-            jar = http.cookies.SimpleCookie()
-            jar.load(raw)
-        except http.cookies.CookieError:
-            continue
-        for name, morsel in jar.items():
-            missing = [
-                flag for flag, present in (
-                    ("Secure", bool(morsel["secure"])),
-                    ("HttpOnly", bool(morsel["httponly"])),
-                    ("SameSite", bool(morsel["samesite"])),
-                ) if not present
-            ]
-            if missing:
-                issues.append(f"cookie {name!r} is missing {', '.join(missing)}")
+        # Commas are data (not separators) in Expires and some quoted values.
+        flags = set()
+        same_site = None
+        for attribute in attributes:
+            key, _, value = attribute.partition("=")
+            key = key.strip().lower()
+            flags.add(key)
+            if key == "samesite":
+                same_site = value.strip().lower()
+        missing = [flag for flag in ("Secure", "HttpOnly", "SameSite") if flag.lower() not in flags]
+        reasons = ["is missing " + ", ".join(missing)] if missing else []
+        if same_site is not None and same_site not in ("lax", "strict", "none"):
+            reasons.append("has invalid SameSite")
+        if reasons:
+            issues.append(f"cookie {name!r} " + " and ".join(reasons))
     return issues
 
 
@@ -350,7 +354,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 add_line("warn", f"{finding['check']}: {finding['detail']}")
 
-        cookies = cookie_findings(headers)
+        if page["headers"]:
+            cookies = cookie_findings(page["headers"].get_all("Set-Cookie", []))
         for issue in cookies:
             add_line("warn", issue)
 

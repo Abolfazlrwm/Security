@@ -14,6 +14,7 @@ import unittest
 import urllib.error
 import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
+from email.message import Message
 from unittest.mock import patch
 from pathlib import Path
 
@@ -74,19 +75,39 @@ class EvaluateHeadersTests(unittest.TestCase):
 
 
 class CookieFindingsTests(unittest.TestCase):
+    def test_cli_preserves_independent_set_cookie_fields(self):
+        headers = Message()
+        headers.add_header("Set-Cookie", "sid=private-marker; Expires=Wed, 09 Jun 2027 10:18:14 GMT; "
+                           "Secure; HttpOnly; SameSite=Lax; Priority=High")
+        headers.add_header("Set-Cookie", 'prefs="red,blue"; SameSite=Strict')
+        headers.add_header("Content-Security-Policy", "script-src 'nonce-private-marker'")
+        page = {"ok": True, "status": 200, "headers": headers}
+        stdout = io.StringIO()
+        with patch.object(web_audit, "fetch_page", return_value=page), \
+                redirect_stdout(stdout), redirect_stderr(io.StringIO()):
+            self.assertEqual(web_audit.main(["http://fixture.invalid", "-f", "json"]), 0)
+        report = json.loads(stdout.getvalue())
+        self.assertEqual(report["cookie_issues"], ["cookie 'prefs' is missing Secure, HttpOnly"])
+        self.assertNotIn("private-marker", stdout.getvalue())
+        self.assertNotIn("red,blue", stdout.getvalue())
+
     def test_unprotected_cookie_is_reported(self):
-        issues = web_audit.cookie_findings({"set-cookie": "sid=abc123; Path=/"})
+        issues = web_audit.cookie_findings(["sid=abc123; Path=/"])
         self.assertEqual(len(issues), 1)
         self.assertIn("sid", issues[0])
         self.assertIn("Secure", issues[0])
 
     def test_fully_protected_cookie_passes(self):
         issues = web_audit.cookie_findings(
-            {"set-cookie": "sid=abc123; Path=/; Secure; HttpOnly; SameSite=Strict"})
+            ["sid=abc123; Path=/; Secure; HttpOnly; SameSite=Strict"])
         self.assertEqual(issues, [])
 
+    def test_invalid_samesite_is_one_issue_per_cookie(self):
+        issues = web_audit.cookie_findings(["sid=value; SameSite=private-marker; Secure"])
+        self.assertEqual(issues, ["cookie 'sid' is missing HttpOnly and has invalid SameSite"])
+
     def test_garbage_cookie_header_is_ignored(self):
-        self.assertEqual(web_audit.cookie_findings({"set-cookie": ",,,not a cookie"}), [])
+        self.assertEqual(web_audit.cookie_findings([",,,not a cookie"]), [])
 
 
 class ScoreTests(unittest.TestCase):

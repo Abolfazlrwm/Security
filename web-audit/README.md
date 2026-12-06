@@ -24,7 +24,10 @@ Uses only the Python standard library (3.8+).
 - **Disclosure checks** — version numbers in `Server` and the presence of
   `X-Powered-By` are flagged.
 - **Cookie flag audit** — `Secure`, `HttpOnly` and `SameSite` are checked
-  on every `Set-Cookie` header.
+  on each `Set-Cookie` field separately. Commas in expiry dates do not
+  split cookies. Findings name the cookie and missing flags or invalid
+  `SameSite` setting, not its value. CSP is reported by presence only so
+  the report does not copy its nonces or reporting URLs.
 - **Score + grade** — deterministic deductions (`-12` per missing header,
   `-20` no TLS, `-25` expired certificate, ...) produce a reproducible
   0-100 score and an A-F grade; `-f json` exposes everything.
