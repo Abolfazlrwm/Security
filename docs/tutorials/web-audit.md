@@ -82,8 +82,9 @@ Plain-HTTP targets are flagged (`plain HTTP - no TLS on this target`) and
 score the −20 TLS deduction, but their headers are still audited — exactly
 how the pipeline's local demo run in
 [examples/recon-pipeline/](../../examples/recon-pipeline/report.md) ends up
-with `grade F`. For a self-signed certificate the header audit still runs:
-the tool retries the fetch with verification disabled and says so.
+with `grade F`. For an HTTPS certificate that the local trust store cannot verify, the
+tool reports the TLS failure, gives 0/F, and skips the header and redirect
+checks. Configure the appropriate trusted CA rather than bypassing verification.
 
 ## Step 5 — chain it
 

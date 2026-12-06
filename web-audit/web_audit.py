@@ -72,12 +72,14 @@ def warn(message: str) -> None:
     print(f"[!] {message}", file=sys.stderr)
 
 
-def unverified_context() -> ssl.SSLContext:
-    """TLS context that accepts any certificate (for header-only audits)."""
-    context = ssl.create_default_context()
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    return context
+class AuditRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect out of HTTP(S) or downgrade an HTTPS request."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        scheme = urllib.parse.urlsplit(newurl).scheme.lower()
+        if scheme not in ("http", "https") or (req.type == "https" and scheme != "https"):
+            raise urllib.error.URLError("refused insecure redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def normalize_target(raw: str) -> dict:
@@ -188,28 +190,29 @@ def fetch_page(url: str, timeout: float, context: ssl.SSLContext) -> dict:
     """GET one URL (redirects followed); HTTP errors still give headers."""
     request = urllib.request.Request(url, headers={"User-Agent": f"{TOOL_NAME}/{TOOL_VERSION}"})
     outcome: dict = {"ok": False, "status": None, "headers": None, "final_url": None, "error": ""}
+    opener = urllib.request.build_opener(
+        AuditRedirectHandler(), urllib.request.HTTPSHandler(context=context))
     try:
-        with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
-            response.read(1024)
+        with opener.open(request, timeout=timeout) as response:
             outcome.update(ok=True, status=response.status, headers=response.headers,
                            final_url=response.geturl())
     except urllib.error.HTTPError as exc:
-        outcome.update(ok=True, status=exc.code, headers=exc.headers, final_url=exc.geturl())
+        with exc:
+            outcome.update(ok=True, status=exc.code, headers=exc.headers, final_url=exc.geturl())
     except (urllib.error.URLError, OSError, ValueError) as exc:
         outcome["error"] = str(exc)[:160]
     return outcome
 
 
-def redirect_check(target: dict, timeout: float) -> dict:
+def redirect_check(target: dict, timeout: float, context: ssl.SSLContext) -> dict:
     """For HTTPS targets: does plain HTTP forward to HTTPS?"""
-    outcome = fetch_page(f"http://{target['host']}/", timeout,
-                         unverified_context())
+    outcome = fetch_page(f"http://{target['host']}/", timeout, context)
     final = outcome.get("final_url") or ""
     if not outcome["ok"]:
-        return {"status": "info", "detail": "no plain-HTTP listener on port 80"}
+        return {"status": "info", "detail": "could not verify the plain-HTTP redirect"}
     if final.startswith("https://"):
         return {"status": "ok", "detail": "http:// redirects to https://"}
-    return {"status": "warn", "detail": f"http:// does not redirect to https:// (lands on {final[:60]})"}
+    return {"status": "warn", "detail": "http:// does not redirect to https://"}
 
 
 def score(findings: list[dict], tls: dict, scheme: str, redirect: dict | None,
@@ -313,16 +316,18 @@ def main(argv: list[str] | None = None) -> int:
             add_line("fail", f"TLS problem: {tls['detail'] or tls['state']}")
         findings.append({"check": "tls", "status": "ok" if tls["state"] == "ok" else "fail",
                          "detail": tls["detail"] or f"{tls['state']} ({tls['days_left']} days)"})
-        redirect = redirect_check(target, args.timeout)
-        add_line(redirect["status"], f"HTTP->HTTPS redirect: {redirect['detail']}")
-        if tls["state"] != "ok":
-            fetch_ctx = unverified_context()
+        if tls["state"] == "ok":
+            redirect = redirect_check(target, args.timeout, fetch_ctx)
+            add_line(redirect["status"], f"HTTP->HTTPS redirect: {redirect['detail']}")
     else:
         tls = {"state": "none", "days_left": None, "subject": None, "issuer": None,
                "detail": "plain HTTP"}
         add_line("fail", "plain HTTP - no TLS on this target")
 
-    page = fetch_page(target["display"] + target["path"], args.timeout, fetch_ctx)
+    if target["scheme"] == "https" and tls["state"] != "ok":
+        page = {"ok": False, "headers": None, "error": "header audit skipped: TLS not verified"}
+    else:
+        page = fetch_page(target["display"] + target["path"], args.timeout, fetch_ctx)
     headers = lowercase_headers(page["headers"].items()) if page["headers"] else {}
 
     if not page["ok"]:

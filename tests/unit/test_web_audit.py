@@ -7,9 +7,12 @@ Standard library only; run with: python -m unittest discover -s tests/unit
 import importlib.util
 import io
 import json
+import ssl
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 from pathlib import Path
@@ -124,6 +127,41 @@ class ScoreTests(unittest.TestCase):
         total, _ = web_audit.score(findings, {"state": "none", "days_left": None}, "http",
                                    {"status": "warn"}, ["c1", "c2", "c3"])
         self.assertEqual(total, 0)
+
+
+class TransportTrustTests(unittest.TestCase):
+    def test_failed_certificate_stops_before_fetching_headers(self):
+        tls = {"state": "invalid", "days_left": None, "subject": None,
+               "issuer": None, "detail": "fixture certificate mismatch"}
+        stdout = io.StringIO()
+        with patch.object(web_audit, "tls_probe", return_value=tls), \
+                patch.object(web_audit, "fetch_page") as fetch, \
+                redirect_stdout(stdout), redirect_stderr(io.StringIO()):
+            self.assertEqual(web_audit.main(["fixture.invalid", "-f", "json"]), 0)
+        fetch.assert_not_called()
+        report = json.loads(stdout.getvalue())
+        self.assertEqual(report["tls"]["state"], "invalid")
+        self.assertEqual((report["score"], report["grade"]), (0, "F"))
+        self.assertIsNone(report["redirect"])
+        self.assertFalse(any(f["status"] == "ok" for f in report["findings"]))
+
+    def test_redirect_check_keeps_verification_and_omits_destination(self):
+        result = {"ok": True, "final_url": "http://fixture.invalid/?data=private-marker"}
+        context = ssl.create_default_context()
+        with patch.object(web_audit, "fetch_page", return_value=result) as fetch:
+            redirect = web_audit.redirect_check({"host": "fixture.invalid"}, 1.0, context)
+        self.assertIs(fetch.call_args.args[2], context)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertEqual(redirect["status"], "warn")
+        self.assertNotIn("private-marker", redirect["detail"])
+
+    def test_https_to_http_redirect_is_refused_before_following(self):
+        request = urllib.request.Request("https://fixture.invalid/")
+        handler = web_audit.AuditRedirectHandler()
+        with self.assertRaises(urllib.error.URLError):
+            handler.redirect_request(request, None, 302, "Found", {}, "http://fixture.invalid/")
+        allowed = handler.redirect_request(request, None, 302, "Found", {}, "https://fixture.invalid/new")
+        self.assertEqual(allowed.full_url, "https://fixture.invalid/new")
 
 
 class OutputTests(unittest.TestCase):
