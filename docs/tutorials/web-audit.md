@@ -36,7 +36,9 @@ What happens:
 [*] Web audit score: 22/100 (grade F)
 ```
 
-Progress goes to stderr, findings and the score to stdout.
+Progress goes to stderr. Without `--output`, stdout contains only the
+selected report (plain text or a single JSON document). With `--output`,
+the same report goes to the named file instead.
 
 ## Step 2 — read the score
 

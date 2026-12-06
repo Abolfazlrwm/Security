@@ -46,6 +46,10 @@ $ python3 web_audit.py example.com --format json --output audit.json
 
 ## Output
 
+Without `--output`, stdout contains only the selected report: text by
+default, or a single JSON document with `--format json`. Progress and
+write errors go to stderr. With `--output`, stdout stays empty.
+
 ```text
 [+] TLS certificate valid (39 day(s) left, issued by SSL Corporation)
 [!] HTTP->HTTPS redirect: http:// does not redirect to https://

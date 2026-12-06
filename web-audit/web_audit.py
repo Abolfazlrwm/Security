@@ -243,11 +243,6 @@ def score(findings: list[dict], tls: dict, scheme: str, redirect: dict | None,
     return total, grade
 
 
-def print_line(status: str, message: str) -> None:
-    marks = {"ok": "[+]", "missing": "[!]", "warn": "[!]", "fail": "[x]", "info": "[*]"}
-    print(f"{marks.get(status, '[*]')} {message}")
-
-
 def build_report(target: dict, tls: dict, findings: list[dict], cookies: list[str],
                  redirect: dict | None, total: int, grade: str) -> dict:
     return {
@@ -295,6 +290,12 @@ def main(argv: list[str] | None = None) -> int:
         warn(str(exc))
         return 2
 
+    lines: list[str] = []
+    marks = {"ok": "[+]", "missing": "[!]", "warn": "[!]", "fail": "[x]", "info": "[*]"}
+
+    def add_line(status: str, message: str) -> None:
+        lines.append(f"{marks[status]} {message}")
+
     info(f"target: {target['display']} - authorized use only")
     findings: list[dict] = []
     cookies: list[str] = []
@@ -305,32 +306,32 @@ def main(argv: list[str] | None = None) -> int:
         tls = tls_probe(target["host"], target["port"], args.timeout)
         if tls["state"] == "ok":
             days = tls["days_left"]
-            print_line("ok", f"TLS certificate valid ({days} day(s) left, issued by {tls['issuer']})")
+            add_line("ok", f"TLS certificate valid ({days} day(s) left, issued by {tls['issuer']})")
             if days is not None and days < 15:
-                print_line("warn", f"certificate expires soon: {days} day(s) left")
+                add_line("warn", f"certificate expires soon: {days} day(s) left")
         else:
-            print_line("fail", f"TLS problem: {tls['detail'] or tls['state']}")
+            add_line("fail", f"TLS problem: {tls['detail'] or tls['state']}")
         findings.append({"check": "tls", "status": "ok" if tls["state"] == "ok" else "fail",
                          "detail": tls["detail"] or f"{tls['state']} ({tls['days_left']} days)"})
         redirect = redirect_check(target, args.timeout)
-        print_line(redirect["status"], f"HTTP->HTTPS redirect: {redirect['detail']}")
+        add_line(redirect["status"], f"HTTP->HTTPS redirect: {redirect['detail']}")
         if tls["state"] != "ok":
             fetch_ctx = unverified_context()
     else:
         tls = {"state": "none", "days_left": None, "subject": None, "issuer": None,
                "detail": "plain HTTP"}
-        print_line("fail", "plain HTTP - no TLS on this target")
+        add_line("fail", "plain HTTP - no TLS on this target")
 
     page = fetch_page(target["display"] + target["path"], args.timeout, fetch_ctx)
     headers = lowercase_headers(page["headers"].items()) if page["headers"] else {}
 
     if not page["ok"]:
-        print_line("fail", f"HTTP request failed: {page['error']}")
+        add_line("fail", f"HTTP request failed: {page['error']}")
         findings.append({"check": "http", "status": "fail", "detail": page["error"]})
         report = build_report(target, tls, findings, cookies, redirect, 0, "F")
     else:
         status = page["status"]
-        print_line("ok", f"HTTP {status} response ({len(headers)} header name(s) received)")
+        add_line("ok", f"HTTP {status} response ({len(headers)} header name(s) received)")
         findings.append({"check": "http", "status": "ok", "detail": f"HTTP {status}"})
 
         findings.extend(evaluate_headers(headers))
@@ -338,25 +339,32 @@ def main(argv: list[str] | None = None) -> int:
             if finding["check"] == "tls" or finding["check"] == "http":
                 continue
             if finding["status"] == "ok":
-                print_line("ok", f"header {finding['check']}: {finding['detail']}")
+                add_line("ok", f"header {finding['check']}: {finding['detail']}")
             elif finding["status"] == "missing":
-                print_line("missing", f"header {finding['check']} missing - {finding['detail']}")
+                add_line("missing", f"header {finding['check']} missing - {finding['detail']}")
             else:
-                print_line("warn", f"{finding['check']}: {finding['detail']}")
+                add_line("warn", f"{finding['check']}: {finding['detail']}")
 
         cookies = cookie_findings(headers)
         for issue in cookies:
-            print_line("warn", issue)
+            add_line("warn", issue)
 
         total, grade = score(findings, tls, target["scheme"], redirect, cookies)
-        print_line("info", f"Web audit score: {total}/100 (grade {grade})")
+        add_line("info", f"Web audit score: {total}/100 (grade {grade})")
         report = build_report(target, tls, findings, cookies, redirect, total, grade)
 
-    text = (json.dumps(report, indent=2, sort_keys=True) + "\n") if args.format == "json" else ""
+    if args.format == "json":
+        text = json.dumps(report, indent=2, sort_keys=True) + "\n"
+    else:
+        text = "\n".join(lines) + "\n"
     if args.output:
-        Path(args.output).write_text(text, encoding="utf-8")
+        try:
+            Path(args.output).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            warn(f"cannot write report: {exc}")
+            return 2
         info(f"results written to {args.output}")
-    elif args.format == "json":
+    else:
         sys.stdout.write(text)
     return 0
 

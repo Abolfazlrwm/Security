@@ -5,8 +5,13 @@ Standard library only; run with: python -m unittest discover -s tests/unit
 """
 
 import importlib.util
+import io
+import json
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from unittest.mock import patch
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -119,6 +124,46 @@ class ScoreTests(unittest.TestCase):
         total, _ = web_audit.score(findings, {"state": "none", "days_left": None}, "http",
                                    {"status": "warn"}, ["c1", "c2", "c3"])
         self.assertEqual(total, 0)
+
+
+class OutputTests(unittest.TestCase):
+    def run_cli(self, args, ok=True):
+        page = {"ok": ok, "headers": {}, "status": 200 if ok else None,
+                "error": "fixture network error" if not ok else ""}
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(web_audit, "fetch_page", return_value=page), \
+                redirect_stdout(stdout), redirect_stderr(stderr):
+            code = web_audit.main(["http://fixture.invalid", *args])
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_json_stdout_is_exactly_one_document(self):
+        for ok in (True, False):
+            with self.subTest(ok=ok):
+                code, output, diagnostic = self.run_cli(["-f", "json"], ok)
+                self.assertEqual(code, 0)
+                report = json.loads(output)
+                self.assertEqual(report["target"], "http://fixture.invalid")
+                self.assertIn("target:", diagnostic)
+                if not ok:
+                    self.assertEqual((report["score"], report["grade"]), (0, "F"))
+
+    def test_text_file_matches_stdout_report(self):
+        _, expected, _ = self.run_cli([])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "report.txt"
+            code, output, diagnostic = self.run_cli(["-o", str(path)])
+            self.assertEqual(code, 0)
+            self.assertEqual(path.read_text(encoding="utf-8"), expected)
+            self.assertIn("Web audit score:", expected)
+            self.assertEqual(output, "")
+            self.assertIn("written", diagnostic)
+
+    def test_output_error_is_reported_without_traceback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            code, output, diagnostic = self.run_cli(["-o", folder])
+        self.assertNotEqual(code, 0)
+        self.assertEqual(output, "")
+        self.assertIn("cannot write", diagnostic)
 
 
 class BuildReportTests(unittest.TestCase):
