@@ -15,8 +15,9 @@ import urllib.error
 import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
 from email.message import Message
-from unittest.mock import patch
 from pathlib import Path
+from typing import ClassVar
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOOL_PATH = REPO_ROOT / "web-audit" / "web_audit.py"
@@ -111,7 +112,7 @@ class CookieFindingsTests(unittest.TestCase):
 
 
 class ScoreTests(unittest.TestCase):
-    TLS_OK = {"state": "ok", "days_left": 120}
+    TLS_OK: ClassVar[dict] = {"state": "ok", "days_left": 120}
 
     def test_perfect_target(self):
         total, grade = web_audit.score([], self.TLS_OK, "https", {"status": "ok"}, [])
@@ -151,6 +152,11 @@ class ScoreTests(unittest.TestCase):
 
 
 class TransportTrustTests(unittest.TestCase):
+    def test_certificate_names_include_all_attributes_of_a_group(self):
+        subject = ((("organizationName", "Example"), ("commonName", "fixture.invalid")),)
+        self.assertEqual(web_audit.certificate_names(subject)["commonName"], "fixture.invalid")
+        self.assertEqual(web_audit.certificate_names(None), {})
+
     def test_failed_certificate_stops_before_fetching_headers(self):
         tls = {"state": "invalid", "days_left": None, "subject": None,
                "issuer": None, "detail": "fixture certificate mismatch"}

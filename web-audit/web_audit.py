@@ -29,8 +29,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterable
+from email.message import Message
 from pathlib import Path
-from typing import Iterable
+from typing import TypedDict
 
 TOOL_NAME = "web-audit"
 TOOL_VERSION = "1.0.0"
@@ -161,48 +163,79 @@ def cookie_findings(fields: Iterable[str]) -> list[str]:
     return issues
 
 
-def tls_probe(host: str, port: int, timeout: float) -> dict:
+class PageResult(TypedDict):
+    ok: bool
+    status: int | None
+    headers: Message | None
+    final_url: str | None
+    error: str
+
+
+class TLSResult(TypedDict):
+    state: str
+    days_left: int | None
+    subject: str | None
+    issuer: str | None
+    detail: str
+
+
+def certificate_names(value: object) -> dict[str, str]:
+    """Read each attribute of each relative distinguished name from getpeercert."""
+    names: dict[str, str] = {}
+    if isinstance(value, tuple):
+        for group in value:
+            if not isinstance(group, tuple):
+                continue
+            for pair in group:
+                if (isinstance(pair, tuple) and len(pair) == 2
+                        and isinstance(pair[0], str) and isinstance(pair[1], str)):
+                    names[pair[0]] = pair[1]
+    return names
+
+
+def tls_probe(host: str, port: int, timeout: float) -> TLSResult:
     """TLS handshake + certificate facts; verification stays enabled."""
-    result = {"state": "none", "days_left": None, "subject": None, "issuer": None, "detail": ""}
+    result: TLSResult = {"state": "none", "days_left": None, "subject": None, "issuer": None, "detail": ""}
     context = ssl.create_default_context()
     try:
-        with socket.create_connection((host, port), timeout=timeout) as sock:
-            with context.wrap_socket(sock, server_hostname=host) as tls:
-                cert = tls.getpeercert() or {}
+        with socket.create_connection((host, port), timeout=timeout) as sock, \
+                context.wrap_socket(sock, server_hostname=host) as tls:
+            cert = tls.getpeercert() or {}
     except ssl.SSLCertVerificationError as exc:
         result["state"] = "invalid"
         result["detail"] = f"certificate verification failed: {str(exc).splitlines()[0][:120]}"
         return result
-    except (socket.timeout, OSError) as exc:
+    except OSError as exc:
         result["state"] = "unreachable"
         result["detail"] = str(exc)[:120]
         return result
 
     result["state"] = "ok"
-    subject = dict(x[0] for x in cert.get("subject", []))
-    issuer = dict(x[0] for x in cert.get("issuer", []))
+    subject = certificate_names(cert.get("subject"))
+    issuer = certificate_names(cert.get("issuer"))
     result["subject"] = subject.get("commonName")
     result["issuer"] = issuer.get("organizationName") or issuer.get("commonName")
     not_after = cert.get("notAfter")
-    if not_after:
+    if isinstance(not_after, str) and not_after:
         seconds = ssl.cert_time_to_seconds(not_after) - time.time()
         result["days_left"] = int(seconds // 86400)
     return result
 
 
-def fetch_page(url: str, timeout: float, context: ssl.SSLContext) -> dict:
+def fetch_page(url: str, timeout: float, context: ssl.SSLContext) -> PageResult:
     """GET one URL (redirects followed); HTTP errors still give headers."""
     request = urllib.request.Request(url, headers={"User-Agent": f"{TOOL_NAME}/{TOOL_VERSION}"})
-    outcome: dict = {"ok": False, "status": None, "headers": None, "final_url": None, "error": ""}
+    outcome: PageResult = {"ok": False, "status": None, "headers": None, "final_url": None, "error": ""}
     opener = urllib.request.build_opener(
         AuditRedirectHandler(), urllib.request.HTTPSHandler(context=context))
     try:
         with opener.open(request, timeout=timeout) as response:
-            outcome.update(ok=True, status=response.status, headers=response.headers,
-                           final_url=response.geturl())
+            return {"ok": True, "status": response.status, "headers": response.headers,
+                    "final_url": response.geturl(), "error": ""}
     except urllib.error.HTTPError as exc:
         with exc:
-            outcome.update(ok=True, status=exc.code, headers=exc.headers, final_url=exc.geturl())
+            return {"ok": True, "status": exc.code, "headers": exc.headers,
+                    "final_url": exc.geturl(), "error": ""}
     except (urllib.error.URLError, OSError, ValueError) as exc:
         outcome["error"] = str(exc)[:160]
     return outcome
@@ -219,7 +252,7 @@ def redirect_check(target: dict, timeout: float, context: ssl.SSLContext) -> dic
     return {"status": "warn", "detail": "http:// does not redirect to https://"}
 
 
-def score(findings: list[dict], tls: dict, scheme: str, redirect: dict | None,
+def score(findings: list[dict], tls: TLSResult, scheme: str, redirect: dict | None,
           cookie_issues: list[str]) -> tuple[int, str]:
     """Pure scoring -- unit tested; deterministic deductions."""
     total = 100
@@ -250,7 +283,7 @@ def score(findings: list[dict], tls: dict, scheme: str, redirect: dict | None,
     return total, grade
 
 
-def build_report(target: dict, tls: dict, findings: list[dict], cookies: list[str],
+def build_report(target: dict, tls: TLSResult, findings: list[dict], cookies: list[str],
                  redirect: dict | None, total: int, grade: str) -> dict:
     return {
         "tool": TOOL_NAME,
@@ -329,7 +362,8 @@ def main(argv: list[str] | None = None) -> int:
         add_line("fail", "plain HTTP - no TLS on this target")
 
     if target["scheme"] == "https" and tls["state"] != "ok":
-        page = {"ok": False, "headers": None, "error": "header audit skipped: TLS not verified"}
+        page: PageResult = {"ok": False, "headers": None, "status": None, "final_url": None,
+                            "error": "header audit skipped: TLS not verified"}
     else:
         page = fetch_page(target["display"] + target["path"], args.timeout, fetch_ctx)
     headers = lowercase_headers(page["headers"].items()) if page["headers"] else {}
