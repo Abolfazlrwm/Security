@@ -1,10 +1,20 @@
 # Changelog
 
 Each tool in this repo is versioned and released independently.
-Every entry below mirrors a published GitHub release (full release
+Each versioned entry below mirrors a published GitHub release (full release
 notes behind each link; dates are publish dates).
 
 Tools: `cve-lookup` · `dirbrute` · `hashcrack` · `jwt-analyzer` · `port-scanner` · `recon-pipeline` · `subdomain-enum` · `takeover-check` · `web-audit`
+
+## Unreleased
+
+- **jwt-analyzer**: key matches remain critical findings, but the key is
+  withheld from text and JSON. `secret_check.secret` is retained as null.
+  `--summary-only` reports counts without headers, claims or finding text.
+- **web-audit**: text files contain the report; JSON stdout contains a single
+  document. Certificate failures stop the audit before header collection,
+  insecure redirects are refused, and the report omits CSP values. Cookie
+  flags are assessed per response field, including cookies with expiry dates.
 
 ## cve-lookup
 
