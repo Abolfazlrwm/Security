@@ -85,6 +85,11 @@ class DecodeTokenTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             jwt_analyzer.decode_token("   ")
 
+    def test_non_object_payload_is_a_token_format_error(self):
+        # W10 decodes to []: valid JSON, but not a JWT claims object.
+        with self.assertRaises(jwt_analyzer.InvalidTokenError):
+            jwt_analyzer.decode_token("e30.W10.")
+
     def test_non_json_payload_rejected(self):
         bad = base64.urlsafe_b64encode(b"not json").rstrip(b"=").decode()
         token = f"eyJhbGciOiJIUzI1NiJ9.{bad}.c2ln"

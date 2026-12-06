@@ -67,16 +67,20 @@ def warn(message: str) -> None:
     print(f"[!] {message}", file=sys.stderr)
 
 
+class InvalidTokenError(ValueError):
+    """The input string is not a structurally valid compact JWT."""
+
+
 def b64url_decode(segment: str) -> bytes:
     """Decode a base64url segment, tolerating stripped padding."""
     if not isinstance(segment, str) or segment == "":
-        raise ValueError("empty base64url segment")
+        raise InvalidTokenError("empty base64url segment")
     try:
         padded = segment + "=" * (-len(segment) % 4)
         return base64.b64decode(padded.encode("ascii"), altchars=b"-_",
                                 validate=True)
     except (binascii.Error, ValueError, UnicodeEncodeError):
-        raise ValueError("invalid base64url segment") from None
+        raise InvalidTokenError("invalid base64url segment") from None
 
 
 def decode_token(token: str) -> dict:
@@ -87,22 +91,22 @@ def decode_token(token: str) -> dict:
     """
     token = token.strip()
     if not token:
-        raise ValueError("empty token")
+        raise InvalidTokenError("empty token")
     parts = token.split(".")
     if len(parts) == 5:
-        raise ValueError("five segments look like a JWE (encrypted JWT); "
+        raise InvalidTokenError("five segments look like a JWE (encrypted JWT); "
                          "only signed JWS tokens are supported")
     if len(parts) != 3:
-        raise ValueError(f"a JWS token has 3 dot-separated segments, got {len(parts)}")
+        raise InvalidTokenError(f"a JWS token has 3 dot-separated segments, got {len(parts)}")
 
     header_b, payload_b, signature_b = parts
     try:
         header = json.loads(b64url_decode(header_b).decode("utf-8"))
         payload = json.loads(b64url_decode(payload_b).decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"header/payload is not valid JSON: {exc}") from None
+        raise InvalidTokenError(f"header/payload is not valid JSON: {exc}") from None
     if not isinstance(header, dict) or not isinstance(payload, dict):
-        raise ValueError("header and payload must decode to JSON objects")
+        raise InvalidTokenError("header and payload must decode to JSON objects")
     signature = b64url_decode(signature_b) if signature_b else b""
     signing_input = f"{header_b}.{payload_b}".encode("ascii")
     return {
