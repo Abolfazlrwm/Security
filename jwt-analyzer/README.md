@@ -75,6 +75,14 @@ access to copies of that report.
 A historical v1.0.0 capture with both a demo token and an `alg=none` token is in
 [examples/jwt-analyzer/](../examples/jwt-analyzer/).
 
+## Share a severity summary
+
+Use `--summary-only` to share counts without copying token headers, claims,
+key identifiers, or detailed finding text. In text mode it prints one line;
+JSON contains only `tool`, `version`, and `summary`. The exit status and
+analysis are the same as for a full report. This limits report contents,
+not exposure of command-line arguments to shell history or process listings.
+
 ## Severity model
 
 | Severity | Triggered by |

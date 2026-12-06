@@ -5,12 +5,13 @@ Standard library only; run with: python -m unittest discover -s tests/unit
 """
 
 import base64
-import hashlib
 import hmac
 import importlib.util
+import io
 import json
 import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -258,6 +259,34 @@ class AnalyzeTests(unittest.TestCase):
             {"cracked": False, "secret": None, "label": "", "tried": 0},
             not verified)
         self.assertTrue(any("does not match" in f["title"] for f in findings))
+
+
+class SummaryOutputTests(unittest.TestCase):
+    def run_summary(self, token, *flags):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            code = jwt_analyzer.main([token, "--now", str(NOW), "--no-crack",
+                                      "--summary-only", *flags])
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_json_allowlist_excludes_header_claims_and_finding_text(self):
+        token = make_token({"sub": "private-claim"}, header_extra={
+            "typ": "private-type", "kid": "private/key-id"})
+        code, output, diagnostic = self.run_summary(token, "-f", "json")
+        self.assertEqual(code, 0)
+        data = json.loads(output)
+        self.assertEqual(set(data), {"tool", "version", "summary"})
+        self.assertEqual(data["summary"]["high"], 2)
+        self.assertEqual(data["summary"]["info"], 1)
+        self.assertNotIn("private", output + diagnostic)
+
+    def test_text_summary_preserves_critical_exit(self):
+        token = make_token({"sub": "private-claim"}, alg="none")
+        code, output, diagnostic = self.run_summary(token)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(output.splitlines()), 1)
+        self.assertIn("1 critical", output)
+        self.assertNotIn("private", output + diagnostic)
 
 
 class RenderTests(unittest.TestCase):

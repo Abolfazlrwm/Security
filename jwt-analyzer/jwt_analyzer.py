@@ -23,7 +23,6 @@ import binascii
 import hashlib
 import hmac
 import json
-import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -284,7 +283,6 @@ def analyze(token: str, secret: str | None, wordlist: str | None,
                 decoded["signing_input"], decoded["signature"], secret, alg)
         if not no_crack:
             secrets, label = load_secrets(wordlist)
-            info(f"dictionary attack with {len(secrets)} candidate secrets ({label})")
             cracked = crack_secret(decoded["signing_input"], decoded["signature"],
                                    alg, secrets)
             # Keep the legacy field null; never put signing material in a report.
@@ -364,13 +362,13 @@ def render_report(report: dict) -> str:
         if finding["detail"]:
             lines.append(f"             {finding['detail']}")
 
-    counts = report["summary"]
-    lines.append("")
-    lines.append("Summary: "
-                 f"{counts['critical']} critical, {counts['high']} high, "
-                 f"{counts['medium']} medium, {counts['low']} low, "
-                 f"{counts['info']} info")
+    lines.extend(["", render_summary(report["summary"])])
     return "\n".join(lines) + "\n"
+
+
+def render_summary(counts: dict) -> str:
+    return "Summary: " + ", ".join(
+        f"{counts[level]} {level}" for level in ("critical", "high", "medium", "low", "info"))
 
 
 def write_output(text: str, output: str | None) -> None:
@@ -397,6 +395,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                                       "(ISO-8601 or unix seconds; default: now)")
     parser.add_argument("-f", "--format", choices=("txt", "json"), default="txt",
                         help="output format (default: %(default)s)")
+    parser.add_argument("--summary-only", action="store_true",
+                        help="report severity counts without token metadata, claims or finding text")
     parser.add_argument("-o", "--output", help="write results to this file")
     args = parser.parse_args(argv)
     if not args.token.strip():
@@ -417,15 +417,20 @@ def main(argv: list[str] | None = None) -> int:
         warn(str(exc))
         return 2
 
-    info(f"analyzed {report['algorithm'] or 'unlabeled'} token, "
-         f"{len(report['claims'])} claims, "
-         f"{sum(report['summary'].values())} findings")
+    info(f"analysis complete: {sum(report['summary'].values())} findings")
 
     if args.format == "json":
-        text = json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+        public = {k: report[k] for k in ("tool", "version", "summary")} if args.summary_only else report
+        text = json.dumps(public, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    elif args.summary_only:
+        text = render_summary(report["summary"]) + "\n"
     else:
         text = render_report(report)
-    write_output(text, args.output)
+    try:
+        write_output(text, args.output)
+    except OSError as exc:
+        warn(f"cannot write report: {exc}")
+        return 2
 
     return 1 if report["summary"]["critical"] else 0
 
