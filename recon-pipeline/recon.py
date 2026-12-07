@@ -20,7 +20,7 @@ library is used.
 
 from __future__ import annotations
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 import argparse
 import html
@@ -33,7 +33,7 @@ import time
 from pathlib import Path
 
 TOOL_NAME = "recon-pipeline"
-TOOL_VERSION = "1.3.0"
+TOOL_VERSION = "1.4.0"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SUBDOMAIN_SCRIPT = REPO_ROOT / "subdomain-enum" / "subdomain_enum.py"
