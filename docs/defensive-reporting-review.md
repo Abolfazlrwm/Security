@@ -95,7 +95,9 @@ Practices (needs registration), SAST (5 of 29 recent commits analysed; rises as
 pull requests run CodeQL) and Fuzzing (Scorecard reports no fuzzer integration
 and does not detect the Go fuzz targets).
 
-Secret scanning is disabled. A pattern check of 238 historical Git blobs found
-no common token/private-key formats; it cannot exclude other credentials.
+Secret scanning and push protection were enabled on 2026-12-07; GitHub scans
+the full history in the background and listed no open secret alerts right
+after enabling. A pattern check of 238 historical Git blobs found no common
+token/private-key formats; neither check can exclude every credential type.
 Operators should rotate any real signing key previously written into a full
 jwt-analyzer report.
