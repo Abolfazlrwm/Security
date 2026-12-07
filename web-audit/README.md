@@ -15,7 +15,8 @@ Uses only the Python standard library (3.11+).
   are verified with the standard SSL context, so mismatches and expired
   certificates surface as `[x]` findings. An unverified HTTPS target
   gets 0/F; no headers are fetched and no redirect check is attempted.
-  HTTPS-to-HTTP downgrades are not followed.
+  HTTPS-to-HTTP downgrades are not followed, and connections require
+  TLS 1.2 or newer, so a server that only offers TLS 1.0/1.1 fails the check.
 - **HTTP to HTTPS redirect check** — for HTTPS targets the tool also asks
   whether the plain-HTTP listener forwards to HTTPS.
 - **Six classic security headers** — HSTS, CSP, `X-Content-Type-Options`,

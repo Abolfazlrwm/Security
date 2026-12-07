@@ -229,3 +229,55 @@ func TestRunSucceedsWhenEveryRequestCompletes(t *testing.T) {
 		t.Fatalf("run() error = %v, want nil", err)
 	}
 }
+
+func TestParseWordlistNormalizesSlashesAndSpaces(t *testing.T) {
+	words, err := parseWordlist("/ admin \n//backup\n /\nadmin\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"admin", "backup"}; !reflect.DeepEqual(words, want) {
+		t.Fatalf("words = %q, want %q", words, want)
+	}
+}
+
+// FuzzParseWordlist checks that arbitrary wordlist text never panics and that
+// every accepted entry is a trimmed, unique path fragment.
+func FuzzParseWordlist(f *testing.F) {
+	for _, seed := range []string{"admin\n/login\n# note\n\nadmin\n", "/ x\n//y\n", "\x00\xff\r\n", strings.Repeat("a", 70000)} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		words, err := parseWordlist(text)
+		if err != nil {
+			return // empty lists and over-long lines are reported as errors
+		}
+		seen := map[string]bool{}
+		for _, word := range words {
+			if word == "" || word != strings.TrimSpace(word) || strings.HasPrefix(word, "/") ||
+				strings.HasPrefix(word, "#") || seen[word] {
+				t.Fatalf("invalid wordlist entry %q", word)
+			}
+			seen[word] = true
+		}
+	})
+}
+
+// FuzzBuildCandidates checks that candidates stay below the base URL and are
+// never duplicated, whatever the words and extensions contain.
+func FuzzBuildCandidates(f *testing.F) {
+	f.Add("http://127.0.0.1:8080", "admin", ".php")
+	f.Add("https://example.test/app", "a/b", "")
+	f.Fuzz(func(t *testing.T, base, word, ext string) {
+		candidates := buildCandidates(base, []string{word, word}, []string{ext, ext})
+		if len(candidates) == 0 || len(candidates) > 2 {
+			t.Fatalf("got %d candidates, want 1 or 2", len(candidates))
+		}
+		seen := map[string]bool{}
+		for _, item := range candidates {
+			if !strings.HasPrefix(item.url, base+"/") || seen[item.url] {
+				t.Fatalf("unexpected candidate %q", item.url)
+			}
+			seen[item.url] = true
+		}
+	})
+}

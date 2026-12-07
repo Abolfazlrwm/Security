@@ -19,8 +19,11 @@ Tools: `cve-lookup` · `dirbrute` · `hashcrack` · `jwt-analyzer` · `port-scan
   flags are assessed per response field, including cookies with expiry dates.
   Non-finite `--timeout` values are rejected, and header values and
   certificate errors are printed with control characters escaped.
+  Connections require TLS 1.2 or newer.
 - **dirbrute**: a failed request is no longer counted as a miss. The scan
   reports how many requests failed and exits 1 when results are incomplete.
+  Wordlist entries lose leading slashes and surrounding whitespace in any
+  order, so `/ /x` becomes `x` instead of `/x`.
 
 ## Project
 
@@ -30,6 +33,8 @@ Repository-wide changes that are not tied to a tool release.
   to read-only. CI tests Python 3.11–3.14, runs the Go race detector on
   Linux and the integration harness on Linux and Windows. The documented
   Python floor is now the tested 3.11 rather than an untested 3.8.
+  CodeQL also runs on pull requests, and Go fuzz targets for wordlist parsing
+  and candidate building run briefly in CI with a committed regression seed.
 
 ## cve-lookup
 
