@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 )
 
 //go:embed wordlists/common.txt
@@ -42,11 +43,23 @@ func loadWordlist(path string) ([]string, error) {
 		text = string(data)
 	}
 
+	return parseWordlist(text)
+}
+
+func isSlashOrSpace(r rune) bool {
+	return r == '/' || unicode.IsSpace(r)
+}
+
+// parseWordlist turns wordlist text into unique, normalized path fragments,
+// skipping blank lines and # comments.
+func parseWordlist(text string) ([]string, error) {
 	var words []string
 	seen := map[string]bool{}
 	scanner := bufio.NewScanner(strings.NewReader(text))
 	for scanner.Scan() {
-		word := strings.TrimPrefix(strings.TrimSpace(scanner.Text()), "/")
+		// Entries are path fragments: leading slashes and spaces go in any order
+		// ("/ /x" becomes "x"), as does trailing space.
+		word := strings.TrimRightFunc(strings.TrimLeftFunc(scanner.Text(), isSlashOrSpace), unicode.IsSpace)
 		if word == "" || strings.HasPrefix(word, "#") || seen[word] {
 			continue
 		}
