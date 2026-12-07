@@ -21,6 +21,7 @@ import argparse
 import concurrent.futures
 import json
 import random
+import re
 import socket
 import string
 import struct
@@ -95,6 +96,14 @@ def load_labels(path: str | None) -> list[str]:
     return labels
 
 
+HOST_LABEL = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?")
+
+
+def is_hostname(name: str) -> bool:
+    """DNS-name syntax check for third-party certificate data."""
+    return 0 < len(name) <= 253 and all(HOST_LABEL.fullmatch(label) for label in name.split("."))
+
+
 def query_crtsh(domain: str, timeout: float) -> set[str]:
     """Return subdomain candidates seen in certificate transparency logs."""
     url = CRTSH_ENDPOINT.format(domain=domain)
@@ -125,7 +134,8 @@ def query_crtsh(domain: str, timeout: float) -> set[str]:
         raw = entry.get("name_value") or entry.get("common_name") or ""
         for name in str(raw).split("\n"):
             name = name.strip().lower()
-            if name.endswith(suffix) and "*" not in name and name != domain:
+            # CT entries are third-party data: keep only names shaped like hosts.
+            if name.endswith(suffix) and name != domain and is_hostname(name):
                 names.add(name)
     return names
 
