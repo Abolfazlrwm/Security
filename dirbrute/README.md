@@ -75,6 +75,18 @@ robots.txt (Status: 200) [Size: 3]
 Findings are printed to stdout and everything else to stderr, so
 `./dirbrute ... 2>/dev/null` yields a clean list for piping.
 
+## Exit status
+
+| Code | Meaning |
+| --- | --- |
+| `0` | the scan finished and every request completed |
+| `1` | the scan is incomplete or could not run: at least one request failed (connection error, timeout or TLS failure) or the wordlist could not be read |
+| `2` | invalid flags or arguments |
+
+A failed request is never counted as a miss. Findings printed before the
+failure remain valid; stderr reports how many requests failed and the first
+error, so an incomplete scan cannot be mistaken for a clean one.
+
 ## Responsible use
 
 Only scan servers you own or have explicit written permission to test.
