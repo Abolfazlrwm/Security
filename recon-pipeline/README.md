@@ -112,6 +112,20 @@ Markdown reports look like this:
 | `--skip-audit` | Skip the web audit phase | off |
 | `--phase-timeout` | Per-phase timeout in seconds | 600 |
 
+## Input validation and failure reporting
+
+- `--domain` and every `--hosts` entry must be a DNS name or an IPv4 address.
+  Names discovered through certificate transparency that are not shaped like
+  host names are skipped with a warning.
+- Targets are passed to the child tools after `--`, so a target can never be
+  interpreted as an option.
+- A child tool that fails, or writes an unreadable report, is shown as a scan
+  or audit error for that host instead of an empty result. Directory findings
+  collected before a dirbrute failure are kept and the scan is marked
+  incomplete.
+- Text from DNS, banners and HTTP responses is written to `report.md` with
+  control characters escaped and table pipes neutralized.
+
 ## Responsible use
 
 Run the pipeline only against targets you are authorized to assess. The

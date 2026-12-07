@@ -59,6 +59,49 @@ def normalize_domain(raw: str) -> str:
     return value.split("/", 1)[0].split(":", 1)[0].rstrip(".")
 
 
+HOST_LABEL = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?")
+
+
+def valid_host(name: str) -> bool:
+    """A DNS name or IPv4 literal: never empty, option-like or malformed."""
+    return 0 < len(name) <= 253 and all(HOST_LABEL.fullmatch(label) for label in name.split("."))
+
+
+def plain(value: object) -> str:
+    """One display line for untrusted data; control characters are escaped."""
+    text = re.sub(r"[\t\n\v\f\r]+", " ", str(value))
+    return "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
+        for char in text
+    )
+
+
+def md_cell(value: object) -> str:
+    """Plain text for a Markdown table or heading; a pipe cannot open a new cell."""
+    return plain(value).replace("|", "\\|")
+
+
+def read_json_report(path: Path) -> dict:
+    """Load a child tool's JSON report; missing or partial output yields {}."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def child_failure(tool: str, proc: subprocess.CompletedProcess,
+                  report: dict | None = None) -> str | None:
+    """Why a child tool's result cannot be used, or None when it can."""
+    if proc.returncode != 0:
+        lines = (proc.stderr or "").strip().splitlines()
+        detail = f": {lines[-1]}" if lines else ""
+        return plain(f"{tool} exited with code {proc.returncode}{detail}")[:200]
+    if report is not None and not report:
+        return f"{tool} wrote no valid JSON report"
+    return None
+
+
 def run_command(command: list[str], cwd: Path | None = None, timeout: int = 600) -> subprocess.CompletedProcess:
     return subprocess.run(
         command,
@@ -88,7 +131,7 @@ def run_subdomain_phase(args: argparse.Namespace, workdir: Path) -> dict:
 
     output = workdir / "subdomains.json"
     command = [
-        sys.executable, str(SUBDOMAIN_SCRIPT), args.domain,
+        sys.executable, str(SUBDOMAIN_SCRIPT),
         "--format", "json", "--output", str(output), "--threads", str(args.threads),
     ]
     if args.no_crtsh:
@@ -97,6 +140,8 @@ def run_subdomain_phase(args: argparse.Namespace, workdir: Path) -> dict:
         command.append("--no-brute")
     if args.wordlist:
         command += ["--wordlist", args.wordlist]
+    # "--" ends option parsing: a target can never be read as a flag.
+    command += ["--", args.domain]
 
     info("phase 1/4: subdomain enumeration ...")
     try:
@@ -110,7 +155,11 @@ def run_subdomain_phase(args: argparse.Namespace, workdir: Path) -> dict:
         warn(f"subdomain-enum exited with code {proc.returncode}")
         return {"ran": True, "error": proc.stderr[-400:], "count": 0, "subdomains": []}
 
-    data = json.loads(output.read_text(encoding="utf-8")) if output.exists() else {}
+    data = read_json_report(output)
+    failure = child_failure("subdomain-enum", proc, data)
+    if failure:
+        warn(failure)
+        return {"ran": True, "error": failure, "count": 0, "subdomains": []}
     subdomains = data.get("subdomains", [])
     info(f"phase 1 done: {len(subdomains)} live subdomains")
     return {
@@ -132,9 +181,9 @@ def run_portscan_phase(args: argparse.Namespace, hosts: list[str], workdir: Path
     for index, host in enumerate(hosts, start=1):
         output = workdir / f"ports-{index:02d}.json"
         command = [
-            sys.executable, str(PORTSCANNER_SCRIPT), host,
+            sys.executable, str(PORTSCANNER_SCRIPT),
             "--top", "100", "--timeout", "1", "--workers", "200",
-            "--format", "json", "--output", str(output),
+            "--format", "json", "--output", str(output), "--", host,
         ]
         info(f"  scanning {host}")
         try:
@@ -144,7 +193,12 @@ def run_portscan_phase(args: argparse.Namespace, hosts: list[str], workdir: Path
             results[host] = {"open_count": 0, "ports": [], "error": str(exc)}
             continue
 
-        data = json.loads(output.read_text(encoding="utf-8")) if output.exists() else {}
+        data = read_json_report(output)
+        failure = child_failure("port-scanner", proc, data)
+        if failure:
+            warn(f"  {failure}")
+            results[host] = {"open_count": 0, "ports": [], "error": failure}
+            continue
         open_count = data.get("open_count", 0)
         info(f"  {open_count} open port(s) on {host}")
         results[host] = {
@@ -166,8 +220,8 @@ def run_audit_phase(args: argparse.Namespace, urls: list[str], workdir: Path) ->
     for index, url in enumerate(urls, start=1):
         output = workdir / f"audit-{index:02d}.json"
         command = [
-            sys.executable, str(WEB_AUDIT_SCRIPT), url,
-            "--format", "json", "--output", str(output),
+            sys.executable, str(WEB_AUDIT_SCRIPT),
+            "--format", "json", "--output", str(output), "--", url,
         ]
         info(f"  auditing {url}")
         try:
@@ -177,7 +231,12 @@ def run_audit_phase(args: argparse.Namespace, urls: list[str], workdir: Path) ->
             results[url] = {"score": None, "grade": None, "findings": [], "error": str(exc)}
             continue
 
-        data = json.loads(output.read_text(encoding="utf-8")) if output.exists() else {}
+        data = read_json_report(output)
+        failure = child_failure("web-audit", proc, data)
+        if failure:
+            warn(f"  {failure}")
+            results[url] = {"score": None, "grade": None, "findings": [], "error": failure}
+            continue
         score_value, grade = data.get("score"), data.get("grade")
         info(f"  {url} scored {score_value}/100 (grade {grade})")
         results[url] = {
@@ -239,6 +298,11 @@ def run_dirbrute_phase(args: argparse.Namespace, hosts: list[str], workdir: Path
         findings = parse_dirbrute_output(proc.stdout)
         info(f"  {len(findings)} findings on {url}")
         results[url] = {"count": len(findings), "findings": findings, "returncode": proc.returncode}
+        failure = child_failure("dirbrute", proc)
+        if failure:
+            # Findings printed before the failure are kept; the gap is reported.
+            warn(f"  {failure}")
+            results[url]["error"] = failure
 
     return {"ran": True, "hosts": results}
 
@@ -246,20 +310,24 @@ def run_dirbrute_phase(args: argparse.Namespace, hosts: list[str], workdir: Path
 def collect_hosts(args: argparse.Namespace, subdomain_phase: dict) -> list[str]:
     if args.hosts:
         return [normalize_domain(item) for item in args.hosts.split(",") if item.strip()]
-    names = [entry["name"] for entry in subdomain_phase.get("subdomains", [])]
-    if not names:
-        names = []
-    if args.domain not in names:
-        names.insert(0, args.domain)
-    return names[: args.max_hosts]
+    names = [
+        str(entry.get("name", "")).strip().lower().rstrip(".")
+        for entry in subdomain_phase.get("subdomains", []) if isinstance(entry, dict)
+    ]
+    hosts = [name for name in names if valid_host(name)]
+    if len(hosts) < len(names):
+        warn(f"skipped {len(names) - len(hosts)} discovered name(s) that are not valid hostnames")
+    if args.domain not in hosts:
+        hosts.insert(0, args.domain)
+    return hosts[: args.max_hosts]
 
 
 def render_markdown(report: dict) -> str:
     lines = [
-        f"# Recon report - {report['target']}",
+        f"# Recon report - {md_cell(report['target'])}",
         "",
         f"- Generated: {report['generated_at']}",
-        f"- Base URL: {report['base_url']}",
+        f"- Base URL: {md_cell(report['base_url'])}",
         f"- Tools: {report['tools']}",
         "",
     ]
@@ -269,7 +337,8 @@ def render_markdown(report: dict) -> str:
     if subs.get("subdomains"):
         lines += ["", "| Subdomain | Sources |", "| --- | --- |"]
         for entry in subs["subdomains"]:
-            lines.append(f"| {entry['name']} | {', '.join(entry.get('sources', ['dns']))} |")
+            sources = ", ".join(map(str, entry.get("sources", ["dns"])))
+            lines.append(f"| {md_cell(entry['name'])} | {md_cell(sources)} |")
         if subs.get("wildcard_dns"):
             lines += ["", "_Wildcard DNS detected - treat results with care._"]
     else:
@@ -282,12 +351,14 @@ def render_markdown(report: dict) -> str:
             lines += ["", f"_Skipped: {ports.get('reason', 'disabled')}._"]
         else:
             for host, data in ports.get("hosts", {}).items():
-                lines += ["", f"### {host} ({data.get('open_count', 0)} open)"]
-                if data.get("ports"):
+                lines += ["", f"### {md_cell(host)} ({data.get('open_count', 0)} open)"]
+                if data.get("error"):
+                    lines += ["", f"_Scan error: {md_cell(data['error'])}._"]
+                elif data.get("ports"):
                     lines += ["", "| Port | Service | Banner |", "| --- | --- | --- |"]
                     for entry in data["ports"]:
-                        banner = str(entry.get("banner", "")).replace("\n", " ")[:48]
-                        lines.append(f"| {entry['port']}/tcp | {entry['service']} | {banner} |")
+                        banner = md_cell(str(entry.get("banner", ""))[:48])
+                        lines.append(f"| {md_cell(entry['port'])}/tcp | {md_cell(entry['service'])} | {banner} |")
                 else:
                     lines += ["", "_No open ports in the top-100 list._"]
 
@@ -298,12 +369,14 @@ def render_markdown(report: dict) -> str:
             lines += ["", f"_Skipped: {audit.get('reason', 'disabled')}._"]
         else:
             for url, data in audit.get("urls", {}).items():
-                lines += ["", f"### {url} - {data.get('score')}/100 (grade {data.get('grade')})"]
-                if data.get("findings"):
+                lines += ["", f"### {md_cell(url)} - {md_cell(data.get('score'))}/100 (grade {md_cell(data.get('grade'))})"]
+                if data.get("error"):
+                    lines += ["", f"_Audit error: {md_cell(data['error'])}._"]
+                elif data.get("findings"):
                     lines += ["", "| Check | Status | Detail |", "| --- | --- | --- |"]
                     for item in data["findings"]:
-                        detail = str(item.get("detail", "")).replace("\n", " ")[:64]
-                        lines.append(f"| {item['check']} | {item['status']} | {detail} |")
+                        detail = md_cell(str(item.get("detail", ""))[:64])
+                        lines.append(f"| {md_cell(item['check'])} | {md_cell(item['status'])} | {detail} |")
 
     scan = report["phases"]["dirbrute"]
     lines += ["", "## Directory scan"]
@@ -311,14 +384,14 @@ def render_markdown(report: dict) -> str:
         lines += ["", f"_Skipped: {scan.get('reason', 'disabled')}._"]
     else:
         for url, data in scan.get("hosts", {}).items():
-            lines += ["", f"### {url} ({data.get('count', 0)} findings)"]
+            lines += ["", f"### {md_cell(url)} ({data.get('count', 0)} findings)"]
             if data.get("findings"):
                 lines += ["", "| Path | Status | Size |", "| --- | --- | --- |"]
                 for item in data["findings"]:
-                    lines.append(f"| {item['path']} | {item['status']} | {item['size']} |")
-            elif data.get("error"):
-                lines += ["", f"_Scan error: {data['error']}._"]
-            else:
+                    lines.append(f"| {md_cell(item['path'])} | {md_cell(item['status'])} | {md_cell(item['size'])} |")
+            if data.get("error"):
+                lines += ["", f"_Scan error: {md_cell(data['error'])}._"]
+            elif not data.get("findings"):
                 lines += ["", "_No findings._"]
 
     return "\n".join(lines) + "\n"
@@ -451,7 +524,7 @@ def render_html(report: dict) -> str:
                 )
             body = "".join(rows)
             if data.get("error"):
-                body = f'<tr><td colspan="3" class="muted">scan error: {esc(data["error"])}</td></tr>'
+                body += f'<tr><td colspan="3" class="muted">scan error: {esc(plain(data["error"]))}</td></tr>'
             elif not body:
                 body = '<tr><td colspan="3" class="muted">no findings</td></tr>'
             blocks.append(
@@ -475,13 +548,15 @@ def render_html(report: dict) -> str:
                 rows = []
                 no_banner_cell = '<span class="muted">no banner</span>'
                 for entry in data.get("ports", []):
-                    banner = str(entry.get("banner", "")).replace("\n", " ")
+                    banner = plain(entry.get("banner", ""))
                     rows.append(
                         f'<tr><td><code>{esc(str(entry["port"]))}/tcp</code></td>'
                         f'<td>{esc(entry["service"])}</td>'
                         f'<td>{esc(banner[:56]) if banner else no_banner_cell}</td></tr>'
                     )
                 body = "".join(rows) or '<tr><td colspan="3" class="muted">no open ports in the top-100 list</td></tr>'
+                if data.get("error"):
+                    body = f'<tr><td colspan="3" class="muted">scan error: {esc(plain(data["error"]))}</td></tr>'
                 blocks.append(
                     f'<div class="card"><h3>{esc(host)}</h3>'
                     f'<p class="muted">{data.get("open_count", 0)} open port(s)</p>'
@@ -504,13 +579,15 @@ def render_html(report: dict) -> str:
             for url, data in audit.get("urls", {}).items():
                 rows = []
                 for item in data.get("findings", []):
-                    detail = str(item.get("detail", "")).replace("\n", " ")
+                    detail = plain(item.get("detail", ""))
                     rows.append(
                         f'<tr><td>{esc(item["check"])}</td>'
                         f'<td><span class="pill {finding_class(item["status"])}">{esc(item["status"])}</span></td>'
                         f'<td>{esc(detail[:80])}</td></tr>'
                     )
                 body = "".join(rows) or '<tr><td colspan="3" class="muted">no findings recorded</td></tr>'
+                if data.get("error"):
+                    body = f'<tr><td colspan="3" class="muted">audit error: {esc(plain(data["error"]))}</td></tr>'
                 grade = data.get("grade")
                 score = data.get("score")
                 grade_pill = (
@@ -596,8 +673,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("give --domain or --hosts")
     if args.domain:
         args.domain = normalize_domain(args.domain)
-        if "." not in args.domain:
-            parser.error(f"not a valid domain: {args.domain}")
+        if "." not in args.domain or not valid_host(args.domain):
+            parser.error(f"not a valid domain: {plain(args.domain)}")
+    if args.hosts:
+        hosts = [normalize_domain(item) for item in args.hosts.split(",") if item.strip()]
+        if not hosts:
+            parser.error("--hosts needs at least one host name")
+        invalid = [host for host in hosts if not valid_host(host)]
+        if invalid:
+            parser.error(f"not a valid host: {plain(invalid[0])}")
     args.url = args.url or (f"https://{args.domain}" if args.domain else None)
     if not args.url:
         parser.error("no scan target: pass --domain or --url")
