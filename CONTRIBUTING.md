@@ -77,6 +77,27 @@ For Go, format with `gofmt` (hard tabs). On Windows set
 tree — CI enforces it. The full CI/CD pipeline is documented in
 [docs/actions.md](docs/actions.md).
 
+## Defensive report coverage
+
+JWT and web-audit report changes have a separate read-only GitHub Actions
+check on Linux (Python 3.11) and Windows (Python 3.13). Each tool must reach
+85% combined statement and branch coverage on its own. Tests use synthetic
+JWTs, mocked TLS responses, and a loopback HTTP fixture, not external targets.
+This check supplements the full test suite; it does not measure other tools.
+
+From the repo root, with a development virtual environment active:
+
+```console
+python -m pip install --only-binary=:all: --require-hashes --no-deps -r requirements/coverage.txt
+python -m coverage run --branch --include="*/jwt_analyzer.py,*/web_audit.py" -m unittest discover -s tests/unit -p test_jwt_analyzer.py
+python -m coverage run --append --branch --include="*/jwt_analyzer.py,*/web_audit.py" -m unittest discover -s tests/unit -p test_web_audit.py
+python -m coverage report --precision=1 --show-missing --fail-under=85 jwt-analyzer/jwt_analyzer.py
+python -m coverage report --precision=1 --show-missing --fail-under=85 web-audit/web_audit.py
+```
+
+Coverage is a development dependency only. No package installation is needed
+to run the applications or their unit tests without instrumentation.
+
 ## Cutting a release
 
 Releases are tag-driven; the workflow builds and attaches the binaries
