@@ -75,6 +75,11 @@ access to copies of that report.
 A historical v1.0.0 capture with both a demo token and an `alg=none` token is in
 [examples/jwt-analyzer/](../examples/jwt-analyzer/).
 
+Numeric dates are interpreted in UTC. A token expires at its `exp` instant,
+not one second later. Non-finite or unrepresentable time claims are findings;
+a non-finite or unrepresentable `--now` is a usage error. The offline audit
+does not decide whether an application should authorize a request.
+
 ## Share a severity summary
 
 Use `--summary-only` to share counts without copying token headers, claims,

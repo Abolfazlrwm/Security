@@ -136,6 +136,16 @@ class ParseTimeTests(unittest.TestCase):
         self.assertIsNone(jwt_analyzer.parse_numeric_date(None))
         self.assertIsNone(jwt_analyzer.parse_numeric_date(True))
 
+    def test_unrepresentable_numeric_dates_are_rejected(self):
+        for value in ("NaN", "Infinity", "-Infinity", 10 ** 400, 1e100, -1e100):
+            with self.subTest(value=value):
+                self.assertIsNone(jwt_analyzer.parse_numeric_date(value))
+                with self.assertRaises(ValueError):
+                    jwt_analyzer.parse_now(str(value))
+
+    def test_negative_fraction_is_portable(self):
+        self.assertEqual(jwt_analyzer.iso_utc(-0.5), "1969-12-31T23:59:59Z")
+
     def test_parse_now_variants(self):
         self.assertEqual(jwt_analyzer.parse_now("1700000000"), 1_700_000_000.0)
         self.assertEqual(jwt_analyzer.parse_now("2023-11-14T22:13:20Z"),
@@ -178,6 +188,15 @@ class CollectFindingsTests(unittest.TestCase):
         self.assertEqual(len(expired), 1)
         self.assertEqual(expired[0]["severity"], "medium")
         self.assertIn("2023-11-14", expired[0]["detail"])
+
+    def test_expiration_is_exclusive_at_reference_time(self):
+        findings = self.analyze_token(make_token({"exp": NOW}))
+        self.assertTrue(any(f["title"] == "token expired" for f in findings))
+
+    def test_invalid_optional_date_is_reported_without_copying_the_value(self):
+        findings = self.analyze_token(make_token({"exp": NOW + 100, "nbf": "private-marker"}))
+        self.assertTrue(any(f["title"] == "nbf is not a numeric date" for f in findings))
+        self.assertNotIn("private-marker", json.dumps(findings))
 
     def test_future_iat_is_medium(self):
         findings = self.analyze_token(

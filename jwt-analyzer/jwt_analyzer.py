@@ -23,9 +23,10 @@ import binascii
 import hashlib
 import hmac
 import json
+import math
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 TOOL_NAME = "jwt-analyzer"
@@ -40,6 +41,7 @@ ASYM_PREFIXES = ("RS", "PS", "ES")
 TIME_CLAIMS = ("exp", "nbf", "iat", "auth_time")
 FUTURE_SKEW_SECONDS = 300
 LONG_LIVED_DAYS = 30
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 # Fallback list used when no --wordlist file exists; the shipped wordlist
 # (jwt-analyzer/wordlists/secrets.txt) extends this with the classics.
@@ -161,18 +163,23 @@ def crack_secret(signing_input: bytes, signature: bytes, alg: str,
     return None
 
 
+def utc_datetime(seconds: float) -> datetime:
+    # Arithmetic stays independent of the operating system's time_t range.
+    return EPOCH + timedelta(seconds=seconds)
+
+
 def parse_numeric_date(value) -> float | None:
-    """JWT NumericDate; integers and numeric strings are accepted."""
-    if isinstance(value, bool) or value is None:
+    """Accept finite epoch seconds that can be displayed as a UTC date."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str):
-        try:
-            return float(value)
-        except ValueError:
+    try:
+        seconds = float(value)
+        if not math.isfinite(seconds):
             return None
-    return None
+        utc_datetime(seconds)
+    except (OverflowError, ValueError):
+        return None
+    return seconds
 
 
 def parse_now(raw: str | None) -> float:
@@ -180,23 +187,22 @@ def parse_now(raw: str | None) -> float:
     if raw is None:
         return time.time()
     text = raw.strip()
+    numeric = parse_numeric_date(text)
+    if numeric is not None:
+        return numeric
     try:
-        return float(text)
-    except ValueError:
-        pass
-    iso = text.replace("Z", "+00:00")
-    try:
-        parsed = datetime.fromisoformat(iso)
-    except ValueError:
-        raise ValueError(f"invalid --now value: {raw!r}") from None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.timestamp()
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        seconds = (parsed - EPOCH).total_seconds()
+        utc_datetime(seconds)
+    except (ValueError, OverflowError):
+        raise ValueError("invalid --now: use a representable UTC date or finite epoch seconds") from None
+    return seconds
 
 
 def iso_utc(timestamp: float) -> str:
-    return datetime.fromtimestamp(timestamp, tz=timezone.utc).strftime(
-        "%Y-%m-%dT%H:%M:%SZ")
+    return utc_datetime(timestamp).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def collect_findings(header: dict, payload: dict, now: float,
@@ -234,20 +240,21 @@ def collect_findings(header: dict, payload: dict, now: float,
         add("high", "signature does not match the provided secret",
             "either the token was tampered with or the wrong secret was given")
 
-    exp = None
-    if "exp" not in payload:
-        add("high", "token never expires", "no exp claim in the payload")
-    else:
-        exp = parse_numeric_date(payload.get("exp"))
-        if exp is None:
-            add("medium", "exp is not a numeric date", f"exp={payload.get('exp')!r}")
-        elif exp < now:
-            add("medium", "token expired", f"expired at {iso_utc(exp)}")
+    dates = {key: parse_numeric_date(payload[key]) for key in TIME_CLAIMS if key in payload}
+    for key, parsed_date in dates.items():
+        if parsed_date is None:
+            add("medium", f"{key} is not a numeric date", "expected representable UTC epoch seconds")
 
-    nbf = parse_numeric_date(payload.get("nbf"))
+    exp = dates.get("exp")
+    if "exp" not in dates:
+        add("high", "token never expires", "no exp claim in the payload")
+    elif exp is not None and now >= exp:
+        add("medium", "token expired", f"expired at {iso_utc(exp)}")
+
+    nbf = dates.get("nbf")
     if nbf is not None and nbf > now + FUTURE_SKEW_SECONDS:
         add("medium", "nbf is in the future", f"valid from {iso_utc(nbf)}")
-    iat = parse_numeric_date(payload.get("iat"))
+    iat = dates.get("iat")
     if iat is not None and iat > now + FUTURE_SKEW_SECONDS:
         add("medium", "iat is in the future", f"issued at {iso_utc(iat)}")
 
