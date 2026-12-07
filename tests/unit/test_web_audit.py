@@ -15,7 +15,9 @@ import urllib.error
 import urllib.request
 from contextlib import redirect_stderr, redirect_stdout
 from email.message import Message
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
 from typing import ClassVar
 from unittest.mock import patch
 
@@ -157,6 +159,61 @@ class TransportTrustTests(unittest.TestCase):
         self.assertEqual(web_audit.certificate_names(subject)["commonName"], "fixture.invalid")
         self.assertEqual(web_audit.certificate_names(None), {})
 
+    def test_verified_handshake_uses_expected_host_and_certificate(self):
+        cert = {"subject": ((("commonName", "fixture.invalid"),),),
+                "issuer": ((("organizationName", "Fixture CA"),),),
+                "notAfter": "Jan 11 00:00:00 1970 GMT"}
+        with patch.object(web_audit.socket, "create_connection") as connect, \
+                patch.object(web_audit.ssl, "create_default_context") as create_context, \
+                patch.object(web_audit.time, "time", return_value=0):
+            sock = connect.return_value.__enter__.return_value
+            tls = create_context.return_value.wrap_socket.return_value.__enter__.return_value
+            tls.getpeercert.return_value = cert
+            result = web_audit.tls_probe("fixture.invalid", 443, 1.0)
+        connect.assert_called_once_with(("fixture.invalid", 443), timeout=1.0)
+        create_context.return_value.wrap_socket.assert_called_once_with(sock, server_hostname="fixture.invalid")
+        self.assertEqual(result, {"state": "ok", "days_left": 10, "subject": "fixture.invalid",
+                                  "issuer": "Fixture CA", "detail": ""})
+
+    def test_tls_errors_distinguish_unreachable_from_invalid_certificate(self):
+        with patch.object(web_audit.socket, "create_connection", side_effect=TimeoutError("fixture")):
+            self.assertEqual(web_audit.tls_probe("fixture.invalid", 443, 1)["state"], "unreachable")
+        with patch.object(web_audit.socket, "create_connection"), \
+                patch.object(web_audit.ssl, "create_default_context") as create_context:
+            create_context.return_value.wrap_socket.side_effect = ssl.SSLCertVerificationError("fixture")
+            result = web_audit.tls_probe("fixture.invalid", 443, 1)
+        self.assertEqual(result["state"], "invalid")
+        self.assertIsNone(result["days_left"])
+
+    def test_fetch_keeps_headers_from_success_and_http_error(self):
+        # An actual loopback HTTP exchange exercises urllib's HTTPError path.
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200 if self.path == "/" else 404)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+
+            def log_message(self, format, *args):
+                pass
+
+        context = ssl.create_default_context()
+        with HTTPServer(("127.0.0.1", 0), Handler) as server:
+            host, port = server.server_address[:2]
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for path, status in (("/", 200), ("/missing", 404)):
+                    with self.subTest(status=status):
+                        url = f"http://{host}:{port}{path}"
+                        result = web_audit.fetch_page(url, 2.0, context)
+                        self.assertTrue(result["ok"])
+                        self.assertEqual(result["status"], status)
+                        self.assertEqual(result["headers"]["X-Content-Type-Options"], "nosniff")
+                        self.assertEqual(result["final_url"], url)
+            finally:
+                server.shutdown()
+                thread.join()
+
     def test_failed_certificate_stops_before_fetching_headers(self):
         tls = {"state": "invalid", "days_left": None, "subject": None,
                "issuer": None, "detail": "fixture certificate mismatch"}
@@ -200,6 +257,14 @@ class OutputTests(unittest.TestCase):
                 redirect_stdout(stdout), redirect_stderr(stderr):
             code = web_audit.main(["http://fixture.invalid", *args])
         return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_non_finite_timeouts_fail_before_fetch(self):
+        for invalid in ("nan", "inf", "-inf", "0"):
+            with self.subTest(timeout=invalid), patch.object(web_audit, "fetch_page") as fetch, \
+                    redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                web_audit.main(["http://fixture.invalid", f"--timeout={invalid}"])
+            self.assertEqual(raised.exception.code, 2)
+            fetch.assert_not_called()
 
     def test_json_stdout_is_exactly_one_document(self):
         for ok in (True, False):

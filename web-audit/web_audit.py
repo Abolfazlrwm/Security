@@ -21,6 +21,7 @@ __version__ = "1.0.0"
 
 import argparse
 import json
+import math
 import re
 import socket
 import ssl
@@ -317,8 +318,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("-o", "--output", help="write results to this file instead of stdout")
     args = parser.parse_args(argv)
-    if args.timeout <= 0:
-        parser.error("--timeout must be positive")
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout must be finite and positive")
     return args
 
 
