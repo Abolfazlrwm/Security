@@ -67,12 +67,12 @@ Only the latest tagged release of each tool receives security fixes:
 
 | Tool | Latest release | Binary platforms |
 | --- | --- | --- |
-| subdomain-enum | v1.2.0 | linux, macOS (arm64), windows |
+| subdomain-enum | v1.2.1 | linux, macOS (arm64), windows |
 | dirbrute | v1.1.1 | linux (amd64, arm64), macOS (amd64, arm64), windows |
 | hashcrack | v1.3.0 | linux, macOS (arm64), windows |
 | port-scanner | v1.0.1 | linux, macOS (arm64), windows |
-| takeover-check | v1.0.0 | linux, macOS (arm64), windows |
+| takeover-check | v1.0.1 | linux, macOS (arm64), windows |
 | web-audit | v1.0.0 | linux, macOS (arm64), windows |
 | jwt-analyzer | v1.0.0 | linux, macOS (arm64), windows |
 | cve-lookup | v1.0.0 | linux, macOS (arm64), windows |
-| recon-pipeline | v1.3.0 | runs from source (chains the other tools) |
+| recon-pipeline | v1.4.0 | runs from source (chains the other tools) |

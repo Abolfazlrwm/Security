@@ -20,11 +20,11 @@ shape captured in [examples/](../../examples/).
 
 **Option 1 — prebuilt binaries (no runtime needed).** Download from the
 [releases](https://github.com/Abolfazlrwm/Security/releases) page:
-[subdomain-enum-v1.2.0](https://github.com/Abolfazlrwm/Security/releases/tag/subdomain-enum-v1.2.0),
+[subdomain-enum-v1.2.1](https://github.com/Abolfazlrwm/Security/releases/tag/subdomain-enum-v1.2.1),
 [dirbrute-v1.1.1](https://github.com/Abolfazlrwm/Security/releases/tag/dirbrute-v1.1.1),
 [hashcrack-v1.2.0](https://github.com/Abolfazlrwm/Security/releases/tag/hashcrack-v1.2.0),
 [port-scanner-v1.0.1](https://github.com/Abolfazlrwm/Security/releases/tag/port-scanner-v1.0.1),
-[takeover-check-v1.0.0](https://github.com/Abolfazlrwm/Security/releases/tag/takeover-check-v1.0.0),
+[takeover-check-v1.0.1](https://github.com/Abolfazlrwm/Security/releases/tag/takeover-check-v1.0.1),
 [web-audit-v1.0.0](https://github.com/Abolfazlrwm/Security/releases/tag/web-audit-v1.0.0),
 [jwt-analyzer-v1.0.0](https://github.com/Abolfazlrwm/Security/releases/tag/jwt-analyzer-v1.0.0) and
 [cve-lookup-v1.0.0](https://github.com/Abolfazlrwm/Security/releases/tag/cve-lookup-v1.0.0)

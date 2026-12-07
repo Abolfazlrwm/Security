@@ -15,7 +15,7 @@ Only the Python standard library is used.
 
 from __future__ import annotations
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 import argparse
 import concurrent.futures
@@ -32,7 +32,7 @@ import urllib.request
 from pathlib import Path
 
 TOOL_NAME = "subdomain-enum"
-TOOL_VERSION = "1.2.0"
+TOOL_VERSION = "1.2.1"
 
 CRTSH_ENDPOINT = "https://crt.sh/?q=%25.{domain}&output=json"
 CRTSH_RETRIES = 3

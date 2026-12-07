@@ -17,7 +17,7 @@ test.
 
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 import argparse
 import concurrent.futures
@@ -31,7 +31,7 @@ import urllib.request
 from pathlib import Path
 
 TOOL_NAME = "takeover-check"
-TOOL_VERSION = "1.0.0"
+TOOL_VERSION = "1.0.1"
 
 USER_AGENT = f"{TOOL_NAME}/{TOOL_VERSION} (+https://github.com/Abolfazlrwm/Security)"
 BODY_LIMIT = 20480  # read at most 20 KB when hunting for the signature
