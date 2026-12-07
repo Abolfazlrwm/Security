@@ -2,7 +2,7 @@
 
 `hashcrack` cracks MD5, SHA-1, SHA-256 and SHA-512 digests with a
 wordlist, an optional rule chain and optional salting. It auto-detects
-the algorithm from the digest length, needs only a bare Python 3.8+
+the algorithm from the digest length, needs only a bare Python 3.11+
 (standard library only), and works from a single hash or a whole file.
 
 ## Step 1 — a single hash

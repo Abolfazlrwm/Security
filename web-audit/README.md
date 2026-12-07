@@ -7,7 +7,7 @@ protected, and does the server leak its version. Findings roll up into a
 0-100 score with a letter grade, plus stable JSON for
 [recon-pipeline](../recon-pipeline/).
 
-Uses only the Python standard library (3.8+).
+Uses only the Python standard library (3.11+).
 
 ## Features
 

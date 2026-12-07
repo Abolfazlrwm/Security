@@ -5,7 +5,7 @@
 [![CodeQL](https://github.com/Abolfazlrwm/Security/actions/workflows/codeql.yml/badge.svg)](https://github.com/Abolfazlrwm/Security/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Abolfazlrwm/Security/badge)](https://api.securityscorecards.dev/projects/github.com/Abolfazlrwm/Security)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)
 ![Tests](https://img.shields.io/badge/tests-unit%20%2B%20integration-brightgreen.svg)
 
@@ -244,7 +244,8 @@ $ git push origin dirbrute-v1.2.0
 
 ## Building
 
-The Python tools run on any Python 3.8+ interpreter with no extra packages.
+The Python tools need only the standard library of Python 3.11 or newer
+(CI tests 3.11 through 3.14).
 The Go tool needs a Go 1.19+ toolchain:
 
 ```console

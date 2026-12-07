@@ -11,14 +11,14 @@ setup, the rules the codebase follows, and how releases are cut.
   is for education, CTFs and testing systems you own or are permitted
   to test.
 - **Standard library only.** The Python tools and the test harness must
-  run with a bare `python3` (3.8+); dirbrute must build with a plain
+  run with a bare `python3` (3.11+); dirbrute must build with a plain
   `go build`. If a feature truly needs a dependency, discuss it in an
   issue first.
 - Keep every tool a single self-contained file next to its wordlists.
 
 ## Development setup
 
-Requirements: Python 3.11+ (CI tests 3.11 and 3.12), Go 1.19+ (CI uses
+Requirements: Python 3.11+ (CI tests 3.11 through 3.14), Go 1.19+ (CI uses
 1.23) and GNU make.
 
 ```console

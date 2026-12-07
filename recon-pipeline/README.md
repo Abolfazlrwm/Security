@@ -20,7 +20,7 @@ and a failing phase never aborts the run — the report simply records why.
 
 ## Prerequisites
 
-- Python 3.8+
+- Python 3.11+
 - `make build` run once so the `dirbrute` binary exists (the pipeline falls
   back to `go run .` if `go` is on PATH, and degrades gracefully otherwise)
 

@@ -7,7 +7,7 @@ supply, runs a dictionary attack against HMAC tokens with a built-in list
 of the secrets that show up in tutorials and bug bounty reports, and
 collects severity-ranked findings for the classic JWT pitfalls.
 
-Uses only the Python standard library (3.8+). No network requests.
+Uses only the Python standard library (3.11+). No network requests.
 
 ## Features
 

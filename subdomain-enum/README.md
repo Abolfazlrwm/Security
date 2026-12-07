@@ -5,7 +5,7 @@ lookups from [crt.sh](https://crt.sh) combined with threaded dictionary based
 DNS brute force. Every candidate is verified with a live DNS query before it
 is reported, so stale certificate entries never end up in the result.
 
-Uses only the Python standard library (3.8+).
+Uses only the Python standard library (3.11+).
 
 ## Features
 
