@@ -15,16 +15,19 @@ finished products land on
 
 | Workflow | File | Trigger | What it does |
 | --- | --- | --- | --- |
-| CI | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | push to `main`, pull requests to `main`, manual dispatch | Byte-compiles and smoke-tests the Python tools on 3.11 and 3.12, lints and builds dirbrute on Linux, macOS and Windows, then runs the full integration harness |
+| CI | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | push to `main`, pull requests to `main`, manual dispatch | Byte-compiles and smoke-tests the Python tools on 3.11 to 3.14, lints, tests and builds dirbrute on Linux, macOS and Windows (race detector on Linux), then runs the full integration harness on Linux and Windows |
+| CodeQL | [.github/workflows/codeql.yml](../.github/workflows/codeql.yml) | pushes to `main`, weekly schedule (Mondays) | Runs the `security-extended` query suite over the Python and Go sources and publishes the results to code scanning |
+| Defensive report quality | [.github/workflows/report-quality.yml](../.github/workflows/report-quality.yml) | pushes and pull requests that touch jwt-analyzer or web-audit, manual dispatch | Runs both tools' unit suites with branch coverage on Linux (3.11) and Windows (3.13) and fails when either tool drops below 85% |
 | Release binaries | [.github/workflows/release.yml](../.github/workflows/release.yml) | tags `dirbrute-v*`, `subdomain-enum-v*`, `hashcrack-v*`, `port-scanner-v*`, `takeover-check-v*`, `web-audit-v*`, `jwt-analyzer-v*`, `cve-lookup-v*` | Builds standalone binaries for every supported platform, smoke-tests each one, and attaches them plus sha256 checksums to the GitHub release |
 | Scorecard supply-chain security | [.github/workflows/scorecard.yml](../.github/workflows/scorecard.yml) | weekly schedule (Tuesdays), pushes to `main`, manual dispatch | Runs the OpenSSF Scorecard check set over the repository and publishes the results to code scanning and securityscorecards.dev |
 
-The build and release workflows stick to first-party actions —
-`actions/checkout`, `actions/setup-python`, `actions/setup-go`,
-`actions/upload-artifact`, `actions/download-artifact` and
-`softprops/action-gh-release`. The scorecard workflow adds
-`ossf/scorecard-action` (OpenSSF) and reuses the CodeQL action to publish
-its SARIF results.
+Every action is pinned to a full commit SHA, with the exact release in a
+trailing comment (for example `actions/checkout@3d3c42e… # v7.0.1`), and
+Dependabot proposes updates weekly. Besides the `actions/*` actions, the
+workflows use `softprops/action-gh-release` to attach release assets,
+`ossf/scorecard-action` and the CodeQL action. Every workflow token
+defaults to `contents: read`; jobs that need more (code-scanning uploads,
+release publishing and provenance attestations) request it at job level.
 
 ## Pipeline
 
@@ -34,8 +37,8 @@ flowchart TD
 
     subgraph CI["CI workflow"]
         PY["python-tools (3.11 + 3.12)<br/>compileall + smoke tests"]
-        GO["go-tool (linux / macOS / windows)<br/>gofmt + go vet + go build"]
-        IT["integration<br/>tests/integration.py"]
+        GO["go-tool (linux / macOS / windows)<br/>gofmt + go vet + go test + go build"]
+        IT["integration (linux / windows)<br/>tests/integration.py"]
     end
 
     T["release tag"] --> REL
@@ -59,9 +62,9 @@ flowchart TD
 
 | Job | Matrix | Steps |
 | --- | --- | --- |
-| `python-tools` | Python 3.11 and 3.12 on ubuntu-latest | `python -m compileall` across all eight Python tools, hashcrack smoke tests (plain lookup and a rule chain), a localhost port-scanner pass, an offline jwt-analyzer smoke test (crack + alg-none flags), `--help` smoke tests for every tool |
-| `go-tool` | ubuntu-latest, macos-latest, windows-latest | force LF line endings (Windows runners otherwise break `gofmt`), `gofmt -l` check, `go vet ./...`, `go build` |
-| `integration` | ubuntu-latest | `make build`, then `python3 tests/integration.py` — the harness starts a local demo webserver and exercises the whole toolkit end to end |
+| `python-tools` | Python 3.11, 3.12, 3.13 and 3.14 on ubuntu-latest | `python -m compileall` across all eight Python tools, hashcrack smoke tests (plain lookup and a rule chain), a localhost port-scanner pass, an offline jwt-analyzer smoke test (crack + alg-none flags), `--help` smoke tests for every tool |
+| `go-tool` | ubuntu-latest, macos-latest, windows-latest | force LF line endings (Windows runners otherwise break `gofmt`), `gofmt -l` check, `go vet ./...`, `go test ./...` (plus `go test -race ./...` on Linux), `go build` |
+| `integration` | ubuntu-latest, windows-latest | `make build` on Linux (on Windows the harness builds `dirbrute.exe` itself), the unit tests, then `python tests/integration.py` — the harness starts a local demo webserver and exercises the whole toolkit end to end |
 
 All three jobs run in parallel. Concurrency is keyed to the ref
 (`ci-${{ github.ref }}`) with `cancel-in-progress: true`, so a newer push
@@ -72,9 +75,10 @@ cancels the stale run instead of wasting runner minutes.
 Tag names follow `<tool>-v<semver>` (for example `dirbrute-v1.1.1`). A
 small `plan` job maps the tag name to the tool it releases, so adding a
 new tool to the release train is a one-line case statement. The
-`dirbrute` job keeps its own `startsWith` guard, and the Python jobs run
-with `permissions: contents: write` — the least privilege needed to
-publish release assets.
+`dirbrute` job keeps its own `startsWith` guard. The workflow token is
+read-only by default; only the two jobs that publish (`dirbrute` and
+`python-tool-release`) request `contents: write`, plus `id-token: write`
+and `attestations: write` for the build-provenance attestations.
 
 ### dirbrute (Go cross-compilation)
 

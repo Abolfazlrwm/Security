@@ -7,7 +7,7 @@ services — fetches the site body and hunts for the classic "there's nothing
 here" 404 signature. A CNAME to an unclaimed service plus a matching error
 page is the textbook takeover indicator: the subdomain is up for grabs.
 
-Uses only the Python standard library (3.8+).
+Uses only the Python standard library (3.11+).
 
 ## Features
 
@@ -65,6 +65,10 @@ staging.example.com
 
 A captured run with all three verdict shapes is in
 [examples/takeover-check/](../examples/takeover-check/).
+
+Text taken from DNS answers and HTTP responses is printed with control
+characters escaped (for example `\x1b`), so a hostile server cannot send
+escape sequences to your terminal.
 
 ## How the fingerprints work
 

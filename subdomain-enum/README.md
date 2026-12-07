@@ -5,7 +5,7 @@ lookups from [crt.sh](https://crt.sh) combined with threaded dictionary based
 DNS brute force. Every candidate is verified with a live DNS query before it
 is reported, so stale certificate entries never end up in the result.
 
-Uses only the Python standard library (3.8+).
+Uses only the Python standard library (3.11+).
 
 ## Features
 
@@ -16,6 +16,9 @@ Uses only the Python standard library (3.8+).
   external DNS library is needed.
 - **Wildcard detection** — probes a random name first and flags zones where
   anything resolves, so sinkhole results can be recognized.
+- **Hostname validation** — certificate transparency entries that are not valid
+  host names (wildcards, spaces, control characters, a leading hyphen) are
+  discarded before DNS verification.
 - **Live verification** — crt.sh names that no longer resolve are counted
   separately instead of polluting the result list.
 - **JSON or plain text output** — the JSON shape is stable and is what

@@ -6,10 +6,15 @@ Standard library only; run with: python -m unittest discover -s tests/unit
 
 import argparse
 import importlib.util
+import io
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOOL_PATH = REPO_ROOT / "recon-pipeline" / "recon.py"
@@ -120,6 +125,21 @@ class RenderTests(unittest.TestCase):
             "summary": {"subdomains": 0, "hosts_scanned": 1, "findings": 2},
         }
 
+    def test_markdown_neutralizes_terminal_controls_and_table_pipes(self):
+        report = self.make_report()
+        report["phases"]["ports"] = {"ran": True, "hosts": {"example.com": {
+            "open_count": 1,
+            "ports": [{"port": 22, "service": "ssh", "banner": "SSH-2.0\x1b]0;title\x07|x"}],
+        }}}
+        report["phases"]["dirbrute"]["hosts"]["https://example.com"]["findings"] = [
+            {"path": "a|b\x1b[2J", "status": 200, "size": 1},
+        ]
+        markdown = recon.render_markdown(report)
+        self.assertNotIn("\x1b", markdown)
+        self.assertNotIn("\x07", markdown)
+        self.assertIn("SSH-2.0\\x1b]0;title\\x07\\|x", markdown)
+        self.assertIn("a\\|b\\x1b[2J", markdown)
+
     def test_markdown_contains_findings(self):
         md = recon.render_markdown(self.make_report())
         self.assertIn("https://example.com (2 findings)", md)
@@ -209,15 +229,146 @@ class RenderTests(unittest.TestCase):
 
 
 class LocateDirbruteTests(unittest.TestCase):
-    def test_prefers_built_binary_over_go(self):
-        # DIRBRUTE_DIR may or may not contain a built binary; whichever
-        # branch runs, the result must be a usable command prefix.
-        prefix = recon.locate_dirbrute()
-        binary = recon.DIRBRUTE_DIR / "dirbrute"
-        if binary.is_file():
-            self.assertEqual(prefix, [str(binary)])
-        else:
-            self.assertTrue(prefix is None or prefix[-1] == ".")
+    def test_prefers_a_built_binary_over_go_run(self):
+        for name in ("dirbrute", "dirbrute.exe"):
+            with self.subTest(binary=name), tempfile.TemporaryDirectory() as folder, \
+                    patch.object(recon, "DIRBRUTE_DIR", Path(folder)), \
+                    patch.object(recon.shutil, "which", return_value="/usr/bin/go"):
+                binary = Path(folder) / name
+                binary.write_bytes(b"")
+                self.assertEqual(recon.locate_dirbrute(), [str(binary)])
+
+    def test_falls_back_to_go_run_and_then_to_none(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(recon, "DIRBRUTE_DIR", Path(folder)):
+            with patch.object(recon.shutil, "which", return_value="/usr/bin/go"):
+                self.assertEqual(recon.locate_dirbrute(), ["/usr/bin/go", "run", "."])
+            with patch.object(recon.shutil, "which", return_value=None):
+                self.assertIsNone(recon.locate_dirbrute())
+
+def phase_args(**overrides) -> argparse.Namespace:
+    values = {"hosts": "", "domain": "example.com", "threads": 5, "no_crtsh": False,
+              "no_brute": False, "wordlist": None, "phase_timeout": 30,
+              "skip_ports": False, "skip_audit": False}
+    values.update(overrides)
+    return argparse.Namespace(**values)
+
+
+class ChildProcessSafetyTests(unittest.TestCase):
+    def capture(self, phase, *phase_arguments, report_text=None, returncode=0, stderr="",
+                stdout=""):
+        commands = []
+
+        def fake_run(command, cwd=None, timeout=600):
+            commands.append(command)
+            if report_text is not None:
+                output = Path(command[command.index("--output") + 1])
+                output.write_text(report_text, encoding="utf-8")
+            return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(recon, "run_command", side_effect=fake_run), \
+                redirect_stderr(io.StringIO()):
+            result = phase(*phase_arguments, Path(folder))
+        return commands, result
+
+    def test_untrusted_targets_follow_the_end_of_options_marker(self):
+        target = "-x.example.com"
+        cases = (
+            (recon.run_subdomain_phase, (phase_args(domain=target),), target),
+            (recon.run_portscan_phase, (phase_args(), [target]), target),
+            (recon.run_audit_phase, (phase_args(), [target]), target),
+        )
+        for phase, phase_arguments, expected in cases:
+            with self.subTest(phase=phase.__name__):
+                commands, _ = self.capture(phase, *phase_arguments)
+                self.assertEqual(len(commands), 1)
+                self.assertEqual(commands[0][-2:], ["--", expected])
+                self.assertEqual(commands[0].count(expected), 1)
+
+    def test_partial_child_reports_do_not_abort_the_pipeline(self):
+        _, subdomains = self.capture(recon.run_subdomain_phase, phase_args(),
+                                     report_text='{"subdomains": [')
+        self.assertEqual(subdomains["count"], 0)
+        _, ports = self.capture(recon.run_portscan_phase, phase_args(), ["example.com"],
+                                report_text="[1, 2")
+        self.assertEqual(ports["hosts"]["example.com"]["open_count"], 0)
+        _, audit = self.capture(recon.run_audit_phase, phase_args(), ["https://example.com"],
+                                report_text='{"score": ')
+        self.assertIsNone(audit["urls"]["https://example.com"]["score"])
+
+    def test_failed_children_are_reported_as_errors_not_clean_results(self):
+        _, ports = self.capture(recon.run_portscan_phase, phase_args(), ["example.com"],
+                                returncode=2, stderr="[!] cannot resolve target: 'example.com'\n")
+        self.assertIn("port-scanner exited with code 2", ports["hosts"]["example.com"]["error"])
+        _, audit = self.capture(recon.run_audit_phase, phase_args(), ["https://example.com"],
+                                returncode=2, stderr="[!] cannot write report\x1b[2J\n")
+        audit_error = audit["urls"]["https://example.com"]["error"]
+        self.assertIn("web-audit exited with code 2", audit_error)
+        self.assertNotIn("\x1b", audit_error)
+
+        report = RenderTests("test_markdown_contains_findings").make_report()
+        report["phases"]["ports"] = ports
+        report["phases"]["audit"] = audit
+        markdown = recon.render_markdown(report)
+        self.assertIn("_Scan error: port-scanner exited with code 2", markdown)
+        self.assertIn("_Audit error: web-audit exited with code 2", markdown)
+        self.assertNotIn("No open ports", markdown)
+        page = recon.render_html(report)
+        self.assertIn("scan error: port-scanner exited with code 2", page)
+        self.assertIn("audit error: web-audit exited with code 2", page)
+
+    def test_incomplete_directory_scan_keeps_findings_and_reports_the_gap(self):
+        args = phase_args(skip_dirbrute=False, dirbrute_wordlist=None,
+                          url="https://example.com", scheme="https")
+        with patch.object(recon, "locate_dirbrute", return_value=["dirbrute"]):
+            _, scan = self.capture(
+                recon.run_dirbrute_phase, args, ["example.com"], returncode=1,
+                stdout="admin (Status: 301) [Size: 0]\n",
+                stderr="error: 3 of 5 requests failed, results are incomplete\n")
+        result = scan["hosts"]["https://example.com"]
+        self.assertEqual(result["count"], 1)
+        self.assertIn("dirbrute exited with code 1: error: 3 of 5 requests failed", result["error"])
+
+        report = RenderTests("test_markdown_contains_findings").make_report()
+        report["phases"]["dirbrute"] = scan
+        markdown = recon.render_markdown(report)
+        self.assertIn("| admin | 301 | 0 |", markdown)
+        self.assertIn("_Scan error: dirbrute exited with code 1", markdown)
+        page = recon.render_html(report)
+        self.assertIn("<code>admin</code>", page)
+        self.assertIn("scan error: dirbrute exited with code 1", page)
+
+
+class ArgumentValidationTests(unittest.TestCase):
+    def test_option_like_or_malformed_targets_are_rejected(self):
+        for argv in (["--hosts=-oevil", "--url", "https://web01"],
+                     ["--hosts=web01,-x", "--url", "https://web01"],
+                     ["--hosts=a..b", "--url", "https://web01"],
+                     ["--hosts=,", "--url", "https://web01"],
+                     ["--domain=-x.example.com"],
+                     ["--domain=bad name.example.com"]):
+            with self.subTest(argv=argv), redirect_stderr(io.StringIO()) as diagnostic, \
+                    self.assertRaises(SystemExit) as raised:
+                recon.parse_args(argv)
+            self.assertEqual(raised.exception.code, 2)
+            self.assertNotIn("Traceback", diagnostic.getvalue())
+
+    def test_hostnames_and_ipv4_literals_are_accepted(self):
+        args = recon.parse_args(["--hosts", "Web01.Example.com,10.0.0.5,localhost",
+                                 "--url", "https://web01.example.com"])
+        self.assertEqual(recon.collect_hosts(args, {}),
+                         ["web01.example.com", "10.0.0.5", "localhost"])
+
+    def test_discovered_names_must_be_hostnames(self):
+        phase = {"subdomains": [{"name": "-x.example.com"}, {"name": "ok.example.com"},
+                                {"name": "bad name.example.com"},
+                                {"name": "esc\x1b.example.com"}]}
+        with redirect_stderr(io.StringIO()) as diagnostic:
+            hosts = recon.collect_hosts(make_args(domain="example.com"), phase)
+        self.assertEqual(hosts, ["example.com", "ok.example.com"])
+        self.assertIn("skipped 3", diagnostic.getvalue())
+        self.assertNotIn("\x1b", diagnostic.getvalue())
 
 
 if __name__ == "__main__":

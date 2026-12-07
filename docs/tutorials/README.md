@@ -38,7 +38,7 @@ $ ./dirbrute-1.1.1-linux-amd64 -u https://target/ -t 30
 ```
 
 **Option 2 — from source.** The Python tools need only a bare
-`python3` (3.8+, standard library only); dirbrute needs Go 1.19+:
+`python3` (3.11+, standard library only); dirbrute needs Go 1.19+:
 
 ```console
 $ git clone https://github.com/Abolfazlrwm/Security.git

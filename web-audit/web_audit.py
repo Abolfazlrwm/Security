@@ -20,8 +20,8 @@ from __future__ import annotations
 __version__ = "1.0.0"
 
 import argparse
-import http.cookies
 import json
+import math
 import re
 import socket
 import ssl
@@ -30,7 +30,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterable
+from email.message import Message
 from pathlib import Path
+from typing import TypedDict
 
 TOOL_NAME = "web-audit"
 TOOL_VERSION = "1.0.0"
@@ -72,12 +75,23 @@ def warn(message: str) -> None:
     print(f"[!] {message}", file=sys.stderr)
 
 
-def unverified_context() -> ssl.SSLContext:
-    """TLS context that accepts any certificate (for header-only audits)."""
-    context = ssl.create_default_context()
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    return context
+def plain(value: object) -> str:
+    """One display line for untrusted data; control characters are escaped."""
+    text = re.sub(r"[\t\n\v\f\r]+", " ", str(value))
+    return "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
+        for char in text
+    )
+
+
+class AuditRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect out of HTTP(S) or downgrade an HTTPS request."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        scheme = urllib.parse.urlsplit(newurl).scheme.lower()
+        if scheme not in ("http", "https") or (req.type == "https" and scheme != "https"):
+            raise urllib.error.URLError("refused insecure redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def normalize_target(raw: str) -> dict:
@@ -112,8 +126,11 @@ def evaluate_headers(headers: dict[str, str]) -> list[dict]:
     findings: list[dict] = []
     for name, advice in REQUIRED_HEADERS:
         value = headers.get(name)
-        if value:
-            findings.append({"check": name, "status": "ok", "detail": value.strip()[:80]})
+        if value and value.strip():
+            # This checks presence, not policy quality. CSP can contain nonces
+            # and private reporting URLs; do not copy it into shareable reports.
+            detail = "present" if name == "content-security-policy" else value.strip()[:80]
+            findings.append({"check": name, "status": "ok", "detail": detail})
         else:
             findings.append({"check": name, "status": "missing", "detail": advice})
     server = headers.get("server", "")
@@ -130,89 +147,122 @@ def evaluate_headers(headers: dict[str, str]) -> list[dict]:
     return findings
 
 
-def cookie_findings(headers: dict[str, str]) -> list[str]:
-    """Report cookies that miss Secure / HttpOnly / SameSite."""
+def cookie_findings(fields: Iterable[str]) -> list[str]:
+    """Inspect attributes per Set-Cookie field, without retaining cookie values."""
     issues: list[str] = []
-    for raw in headers.get("set-cookie", "").split(","):
-        raw = raw.strip()
-        if not raw or "=" not in raw:
+    for field in fields:
+        pair, *attributes = field.split(";")
+        name, sep, _ = pair.strip().partition("=")
+        if not sep or not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name):
             continue
-        try:
-            jar = http.cookies.SimpleCookie()
-            jar.load(raw)
-        except http.cookies.CookieError:
-            continue
-        for name, morsel in jar.items():
-            missing = [
-                flag for flag, present in (
-                    ("Secure", bool(morsel["secure"])),
-                    ("HttpOnly", bool(morsel["httponly"])),
-                    ("SameSite", bool(morsel["samesite"])),
-                ) if not present
-            ]
-            if missing:
-                issues.append(f"cookie {name!r} is missing {', '.join(missing)}")
+        # Commas are data (not separators) in Expires and some quoted values.
+        flags = set()
+        same_site = None
+        for attribute in attributes:
+            key, _, value = attribute.partition("=")
+            key = key.strip().lower()
+            flags.add(key)
+            if key == "samesite":
+                same_site = value.strip().lower()
+        missing = [flag for flag in ("Secure", "HttpOnly", "SameSite") if flag.lower() not in flags]
+        reasons = ["is missing " + ", ".join(missing)] if missing else []
+        if same_site is not None and same_site not in ("lax", "strict", "none"):
+            reasons.append("has invalid SameSite")
+        if reasons:
+            issues.append(f"cookie {name!r} " + " and ".join(reasons))
     return issues
 
 
-def tls_probe(host: str, port: int, timeout: float) -> dict:
+class PageResult(TypedDict):
+    ok: bool
+    status: int | None
+    headers: Message | None
+    final_url: str | None
+    error: str
+
+
+class TLSResult(TypedDict):
+    state: str
+    days_left: int | None
+    subject: str | None
+    issuer: str | None
+    detail: str
+
+
+def certificate_names(value: object) -> dict[str, str]:
+    """Read each attribute of each relative distinguished name from getpeercert."""
+    names: dict[str, str] = {}
+    if isinstance(value, tuple):
+        for group in value:
+            if not isinstance(group, tuple):
+                continue
+            for pair in group:
+                if (isinstance(pair, tuple) and len(pair) == 2
+                        and isinstance(pair[0], str) and isinstance(pair[1], str)):
+                    names[pair[0]] = pair[1]
+    return names
+
+
+def tls_probe(host: str, port: int, timeout: float) -> TLSResult:
     """TLS handshake + certificate facts; verification stays enabled."""
-    result = {"state": "none", "days_left": None, "subject": None, "issuer": None, "detail": ""}
+    result: TLSResult = {"state": "none", "days_left": None, "subject": None, "issuer": None, "detail": ""}
     context = ssl.create_default_context()
     try:
-        with socket.create_connection((host, port), timeout=timeout) as sock:
-            with context.wrap_socket(sock, server_hostname=host) as tls:
-                cert = tls.getpeercert() or {}
+        with socket.create_connection((host, port), timeout=timeout) as sock, \
+                context.wrap_socket(sock, server_hostname=host) as tls:
+            cert = tls.getpeercert() or {}
     except ssl.SSLCertVerificationError as exc:
         result["state"] = "invalid"
         result["detail"] = f"certificate verification failed: {str(exc).splitlines()[0][:120]}"
         return result
-    except (socket.timeout, OSError) as exc:
+    except OSError as exc:
         result["state"] = "unreachable"
         result["detail"] = str(exc)[:120]
         return result
 
     result["state"] = "ok"
-    subject = dict(x[0] for x in cert.get("subject", []))
-    issuer = dict(x[0] for x in cert.get("issuer", []))
+    subject = certificate_names(cert.get("subject"))
+    issuer = certificate_names(cert.get("issuer"))
     result["subject"] = subject.get("commonName")
     result["issuer"] = issuer.get("organizationName") or issuer.get("commonName")
     not_after = cert.get("notAfter")
-    if not_after:
+    if isinstance(not_after, str) and not_after:
         seconds = ssl.cert_time_to_seconds(not_after) - time.time()
         result["days_left"] = int(seconds // 86400)
     return result
 
 
-def fetch_page(url: str, timeout: float, context: ssl.SSLContext) -> dict:
+def fetch_page(url: str, timeout: float, context: ssl.SSLContext) -> PageResult:
     """GET one URL (redirects followed); HTTP errors still give headers."""
     request = urllib.request.Request(url, headers={"User-Agent": f"{TOOL_NAME}/{TOOL_VERSION}"})
-    outcome: dict = {"ok": False, "status": None, "headers": None, "final_url": None, "error": ""}
+    outcome: PageResult = {"ok": False, "status": None, "headers": None, "final_url": None, "error": ""}
+    opener = urllib.request.build_opener(
+        AuditRedirectHandler(), urllib.request.HTTPSHandler(context=context))
     try:
-        with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
-            response.read(1024)
-            outcome.update(ok=True, status=response.status, headers=response.headers,
-                           final_url=response.geturl())
+        with opener.open(request, timeout=timeout) as response:
+            return {"ok": True, "status": response.status, "headers": response.headers,
+                    "final_url": response.geturl(), "error": ""}
     except urllib.error.HTTPError as exc:
-        outcome.update(ok=True, status=exc.code, headers=exc.headers, final_url=exc.geturl())
+        with exc:
+            return {"ok": True, "status": exc.code, "headers": exc.headers,
+                    "final_url": exc.geturl(), "error": ""}
     except (urllib.error.URLError, OSError, ValueError) as exc:
         outcome["error"] = str(exc)[:160]
     return outcome
 
 
-def redirect_check(target: dict, timeout: float) -> dict:
+def redirect_check(target: dict, timeout: float, context: ssl.SSLContext) -> dict:
     """For HTTPS targets: does plain HTTP forward to HTTPS?"""
-    outcome = fetch_page(f"http://{target['host']}/", timeout,
-                         unverified_context())
+    outcome = fetch_page(f"http://{target['host']}/", timeout, context)
     final = outcome.get("final_url") or ""
     if not outcome["ok"]:
-        return {"status": "info", "detail": "no plain-HTTP listener on port 80"}
+        return {"status": "info", "detail": "could not verify the plain-HTTP redirect"}
     if final.startswith("https://"):
         return {"status": "ok", "detail": "http:// redirects to https://"}
-    return {"status": "warn", "detail": f"http:// does not redirect to https:// (lands on {final[:60]})"}
+    return {"status": "warn", "detail": "http:// does not redirect to https://"}
 
 
-def score(findings: list[dict], tls: dict, scheme: str, redirect: dict | None,
+def score(findings: list[dict], tls: TLSResult, scheme: str, redirect: dict | None,
           cookie_issues: list[str]) -> tuple[int, str]:
     """Pure scoring -- unit tested; deterministic deductions."""
     total = 100
@@ -243,12 +293,7 @@ def score(findings: list[dict], tls: dict, scheme: str, redirect: dict | None,
     return total, grade
 
 
-def print_line(status: str, message: str) -> None:
-    marks = {"ok": "[+]", "missing": "[!]", "warn": "[!]", "fail": "[x]", "info": "[*]"}
-    print(f"{marks.get(status, '[*]')} {message}")
-
-
-def build_report(target: dict, tls: dict, findings: list[dict], cookies: list[str],
+def build_report(target: dict, tls: TLSResult, findings: list[dict], cookies: list[str],
                  redirect: dict | None, total: int, grade: str) -> dict:
     return {
         "tool": TOOL_NAME,
@@ -282,8 +327,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("-o", "--output", help="write results to this file instead of stdout")
     args = parser.parse_args(argv)
-    if args.timeout <= 0:
-        parser.error("--timeout must be positive")
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout must be finite and positive")
     return args
 
 
@@ -295,6 +340,12 @@ def main(argv: list[str] | None = None) -> int:
         warn(str(exc))
         return 2
 
+    lines: list[str] = []
+    marks = {"ok": "[+]", "missing": "[!]", "warn": "[!]", "fail": "[x]", "info": "[*]"}
+
+    def add_line(status: str, message: str) -> None:
+        lines.append(f"{marks[status]} {plain(message)}")
+
     info(f"target: {target['display']} - authorized use only")
     findings: list[dict] = []
     cookies: list[str] = []
@@ -305,32 +356,35 @@ def main(argv: list[str] | None = None) -> int:
         tls = tls_probe(target["host"], target["port"], args.timeout)
         if tls["state"] == "ok":
             days = tls["days_left"]
-            print_line("ok", f"TLS certificate valid ({days} day(s) left, issued by {tls['issuer']})")
+            add_line("ok", f"TLS certificate valid ({days} day(s) left, issued by {tls['issuer']})")
             if days is not None and days < 15:
-                print_line("warn", f"certificate expires soon: {days} day(s) left")
+                add_line("warn", f"certificate expires soon: {days} day(s) left")
         else:
-            print_line("fail", f"TLS problem: {tls['detail'] or tls['state']}")
+            add_line("fail", f"TLS problem: {tls['detail'] or tls['state']}")
         findings.append({"check": "tls", "status": "ok" if tls["state"] == "ok" else "fail",
                          "detail": tls["detail"] or f"{tls['state']} ({tls['days_left']} days)"})
-        redirect = redirect_check(target, args.timeout)
-        print_line(redirect["status"], f"HTTP->HTTPS redirect: {redirect['detail']}")
-        if tls["state"] != "ok":
-            fetch_ctx = unverified_context()
+        if tls["state"] == "ok":
+            redirect = redirect_check(target, args.timeout, fetch_ctx)
+            add_line(redirect["status"], f"HTTP->HTTPS redirect: {redirect['detail']}")
     else:
         tls = {"state": "none", "days_left": None, "subject": None, "issuer": None,
                "detail": "plain HTTP"}
-        print_line("fail", "plain HTTP - no TLS on this target")
+        add_line("fail", "plain HTTP - no TLS on this target")
 
-    page = fetch_page(target["display"] + target["path"], args.timeout, fetch_ctx)
+    if target["scheme"] == "https" and tls["state"] != "ok":
+        page: PageResult = {"ok": False, "headers": None, "status": None, "final_url": None,
+                            "error": "header audit skipped: TLS not verified"}
+    else:
+        page = fetch_page(target["display"] + target["path"], args.timeout, fetch_ctx)
     headers = lowercase_headers(page["headers"].items()) if page["headers"] else {}
 
     if not page["ok"]:
-        print_line("fail", f"HTTP request failed: {page['error']}")
+        add_line("fail", f"HTTP request failed: {page['error']}")
         findings.append({"check": "http", "status": "fail", "detail": page["error"]})
         report = build_report(target, tls, findings, cookies, redirect, 0, "F")
     else:
         status = page["status"]
-        print_line("ok", f"HTTP {status} response ({len(headers)} header name(s) received)")
+        add_line("ok", f"HTTP {status} response ({len(headers)} header name(s) received)")
         findings.append({"check": "http", "status": "ok", "detail": f"HTTP {status}"})
 
         findings.extend(evaluate_headers(headers))
@@ -338,25 +392,33 @@ def main(argv: list[str] | None = None) -> int:
             if finding["check"] == "tls" or finding["check"] == "http":
                 continue
             if finding["status"] == "ok":
-                print_line("ok", f"header {finding['check']}: {finding['detail']}")
+                add_line("ok", f"header {finding['check']}: {finding['detail']}")
             elif finding["status"] == "missing":
-                print_line("missing", f"header {finding['check']} missing - {finding['detail']}")
+                add_line("missing", f"header {finding['check']} missing - {finding['detail']}")
             else:
-                print_line("warn", f"{finding['check']}: {finding['detail']}")
+                add_line("warn", f"{finding['check']}: {finding['detail']}")
 
-        cookies = cookie_findings(headers)
+        if page["headers"]:
+            cookies = cookie_findings(page["headers"].get_all("Set-Cookie", []))
         for issue in cookies:
-            print_line("warn", issue)
+            add_line("warn", issue)
 
         total, grade = score(findings, tls, target["scheme"], redirect, cookies)
-        print_line("info", f"Web audit score: {total}/100 (grade {grade})")
+        add_line("info", f"Web audit score: {total}/100 (grade {grade})")
         report = build_report(target, tls, findings, cookies, redirect, total, grade)
 
-    text = (json.dumps(report, indent=2, sort_keys=True) + "\n") if args.format == "json" else ""
+    if args.format == "json":
+        text = json.dumps(report, indent=2, sort_keys=True) + "\n"
+    else:
+        text = "\n".join(lines) + "\n"
     if args.output:
-        Path(args.output).write_text(text, encoding="utf-8")
+        try:
+            Path(args.output).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            warn(f"cannot write report: {exc}")
+            return 2
         info(f"results written to {args.output}")
-    elif args.format == "json":
+    else:
         sys.stdout.write(text)
     return 0
 

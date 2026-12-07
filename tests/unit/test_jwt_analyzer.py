@@ -5,13 +5,15 @@ Standard library only; run with: python -m unittest discover -s tests/unit
 """
 
 import base64
-import hashlib
 import hmac
 import importlib.util
+import io
 import json
 import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOOL_PATH = REPO_ROOT / "jwt-analyzer" / "jwt_analyzer.py"
@@ -83,6 +85,11 @@ class DecodeTokenTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             jwt_analyzer.decode_token("   ")
 
+    def test_non_object_payload_is_a_token_format_error(self):
+        # W10 decodes to []: valid JSON, but not a JWT claims object.
+        with self.assertRaises(jwt_analyzer.InvalidTokenError):
+            jwt_analyzer.decode_token("e30.W10.")
+
     def test_non_json_payload_rejected(self):
         bad = base64.urlsafe_b64encode(b"not json").rstrip(b"=").decode()
         token = f"eyJhbGciOiJIUzI1NiJ9.{bad}.c2ln"
@@ -129,6 +136,16 @@ class ParseTimeTests(unittest.TestCase):
         self.assertIsNone(jwt_analyzer.parse_numeric_date(None))
         self.assertIsNone(jwt_analyzer.parse_numeric_date(True))
 
+    def test_unrepresentable_numeric_dates_are_rejected(self):
+        for value in ("NaN", "Infinity", "-Infinity", 10 ** 400, 1e100, -1e100):
+            with self.subTest(value=value):
+                self.assertIsNone(jwt_analyzer.parse_numeric_date(value))
+                with self.assertRaises(ValueError):
+                    jwt_analyzer.parse_now(str(value))
+
+    def test_negative_fraction_is_portable(self):
+        self.assertEqual(jwt_analyzer.iso_utc(-0.5), "1969-12-31T23:59:59Z")
+
     def test_parse_now_variants(self):
         self.assertEqual(jwt_analyzer.parse_now("1700000000"), 1_700_000_000.0)
         self.assertEqual(jwt_analyzer.parse_now("2023-11-14T22:13:20Z"),
@@ -172,6 +189,15 @@ class CollectFindingsTests(unittest.TestCase):
         self.assertEqual(expired[0]["severity"], "medium")
         self.assertIn("2023-11-14", expired[0]["detail"])
 
+    def test_expiration_is_exclusive_at_reference_time(self):
+        findings = self.analyze_token(make_token({"exp": NOW}))
+        self.assertTrue(any(f["title"] == "token expired" for f in findings))
+
+    def test_invalid_optional_date_is_reported_without_copying_the_value(self):
+        findings = self.analyze_token(make_token({"exp": NOW + 100, "nbf": "private-marker"}))
+        self.assertTrue(any(f["title"] == "nbf is not a numeric date" for f in findings))
+        self.assertNotIn("private-marker", json.dumps(findings))
+
     def test_future_iat_is_medium(self):
         findings = self.analyze_token(
             make_token({"sub": "x", "exp": 1_900_000_000, "iat": NOW + 999_999}))
@@ -205,7 +231,7 @@ class CollectFindingsTests(unittest.TestCase):
             decoded["header"], decoded["payload"], NOW,
             {"cracked": True, "secret": "secret123", "label": "built-in list",
              "tried": 70}, None)
-        self.assertTrue(any(f["severity"] == "critical" and "secret123" in f["title"]
+        self.assertTrue(any(f["severity"] == "critical" and "weak HMAC secret" in f["title"]
                             for f in findings))
 
 
@@ -218,6 +244,24 @@ class AnalyzeTests(unittest.TestCase):
         self.assertEqual(report["claims"]["sub"], "admin")
         self.assertIn("summary", report)
         self.assertIn("findings", report)
+
+    def test_matching_key_is_never_copied_into_report(self):
+        # Simulate the result at the analysis/report boundary; no key search needed.
+        marker = "synthetic-key-not-for-output"
+        token = make_token({"exp": 1_900_000_000})
+        with patch.object(jwt_analyzer, "crack_secret", return_value=marker):
+            report = jwt_analyzer.analyze(token, None, None, False, NOW)
+        self.assertTrue(report["secret_check"]["cracked"])
+        self.assertEqual(report["summary"]["critical"], 1)
+        self.assertIsNone(report["secret_check"]["secret"])
+        self.assertNotIn(marker, json.dumps(report))
+        self.assertNotIn(marker, jwt_analyzer.render_report(report))
+
+    def test_malformed_segment_diagnostic_does_not_echo_input(self):
+        marker = "synthetic-input!"
+        with self.assertRaises(ValueError) as raised:
+            jwt_analyzer.decode_token(marker + ".e30.")
+        self.assertNotIn(marker, str(raised.exception))
 
     def test_exit_path_marks_critical(self):
         token = make_token({"sub": "x"}, alg="none")
@@ -239,6 +283,34 @@ class AnalyzeTests(unittest.TestCase):
             {"cracked": False, "secret": None, "label": "", "tried": 0},
             not verified)
         self.assertTrue(any("does not match" in f["title"] for f in findings))
+
+
+class SummaryOutputTests(unittest.TestCase):
+    def run_summary(self, token, *flags):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            code = jwt_analyzer.main([token, "--now", str(NOW), "--no-crack",
+                                      "--summary-only", *flags])
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_json_allowlist_excludes_header_claims_and_finding_text(self):
+        token = make_token({"sub": "private-claim"}, header_extra={
+            "typ": "private-type", "kid": "private/key-id"})
+        code, output, diagnostic = self.run_summary(token, "-f", "json")
+        self.assertEqual(code, 0)
+        data = json.loads(output)
+        self.assertEqual(set(data), {"tool", "version", "summary"})
+        self.assertEqual(data["summary"]["high"], 2)
+        self.assertEqual(data["summary"]["info"], 1)
+        self.assertNotIn("private", output + diagnostic)
+
+    def test_text_summary_preserves_critical_exit(self):
+        token = make_token({"sub": "private-claim"}, alg="none")
+        code, output, diagnostic = self.run_summary(token)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(output.splitlines()), 1)
+        self.assertIn("1 critical", output)
+        self.assertNotIn("private", output + diagnostic)
 
 
 class RenderTests(unittest.TestCase):

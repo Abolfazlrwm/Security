@@ -23,10 +23,10 @@ import binascii
 import hashlib
 import hmac
 import json
-import re
+import math
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 TOOL_NAME = "jwt-analyzer"
@@ -41,6 +41,7 @@ ASYM_PREFIXES = ("RS", "PS", "ES")
 TIME_CLAIMS = ("exp", "nbf", "iat", "auth_time")
 FUTURE_SKEW_SECONDS = 300
 LONG_LIVED_DAYS = 30
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 # Fallback list used when no --wordlist file exists; the shipped wordlist
 # (jwt-analyzer/wordlists/secrets.txt) extends this with the classics.
@@ -68,16 +69,20 @@ def warn(message: str) -> None:
     print(f"[!] {message}", file=sys.stderr)
 
 
+class InvalidTokenError(ValueError):
+    """The input string is not a structurally valid compact JWT."""
+
+
 def b64url_decode(segment: str) -> bytes:
     """Decode a base64url segment, tolerating stripped padding."""
     if not isinstance(segment, str) or segment == "":
-        raise ValueError("empty base64url segment")
+        raise InvalidTokenError("empty base64url segment")
     try:
         padded = segment + "=" * (-len(segment) % 4)
         return base64.b64decode(padded.encode("ascii"), altchars=b"-_",
                                 validate=True)
     except (binascii.Error, ValueError, UnicodeEncodeError):
-        raise ValueError(f"invalid base64url segment: {segment[:24]!r}") from None
+        raise InvalidTokenError("invalid base64url segment") from None
 
 
 def decode_token(token: str) -> dict:
@@ -88,22 +93,22 @@ def decode_token(token: str) -> dict:
     """
     token = token.strip()
     if not token:
-        raise ValueError("empty token")
+        raise InvalidTokenError("empty token")
     parts = token.split(".")
     if len(parts) == 5:
-        raise ValueError("five segments look like a JWE (encrypted JWT); "
+        raise InvalidTokenError("five segments look like a JWE (encrypted JWT); "
                          "only signed JWS tokens are supported")
     if len(parts) != 3:
-        raise ValueError(f"a JWS token has 3 dot-separated segments, got {len(parts)}")
+        raise InvalidTokenError(f"a JWS token has 3 dot-separated segments, got {len(parts)}")
 
     header_b, payload_b, signature_b = parts
     try:
         header = json.loads(b64url_decode(header_b).decode("utf-8"))
         payload = json.loads(b64url_decode(payload_b).decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"header/payload is not valid JSON: {exc}") from None
+        raise InvalidTokenError(f"header/payload is not valid JSON: {exc}") from None
     if not isinstance(header, dict) or not isinstance(payload, dict):
-        raise ValueError("header and payload must decode to JSON objects")
+        raise InvalidTokenError("header and payload must decode to JSON objects")
     signature = b64url_decode(signature_b) if signature_b else b""
     signing_input = f"{header_b}.{payload_b}".encode("ascii")
     return {
@@ -158,18 +163,23 @@ def crack_secret(signing_input: bytes, signature: bytes, alg: str,
     return None
 
 
+def utc_datetime(seconds: float) -> datetime:
+    # Arithmetic stays independent of the operating system's time_t range.
+    return EPOCH + timedelta(seconds=seconds)
+
+
 def parse_numeric_date(value) -> float | None:
-    """JWT NumericDate; integers and numeric strings are accepted."""
-    if isinstance(value, bool) or value is None:
+    """Accept finite epoch seconds that can be displayed as a UTC date."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str):
-        try:
-            return float(value)
-        except ValueError:
+    try:
+        seconds = float(value)
+        if not math.isfinite(seconds):
             return None
-    return None
+        utc_datetime(seconds)
+    except (OverflowError, ValueError):
+        return None
+    return seconds
 
 
 def parse_now(raw: str | None) -> float:
@@ -177,23 +187,22 @@ def parse_now(raw: str | None) -> float:
     if raw is None:
         return time.time()
     text = raw.strip()
+    numeric = parse_numeric_date(text)
+    if numeric is not None:
+        return numeric
     try:
-        return float(text)
-    except ValueError:
-        pass
-    iso = text.replace("Z", "+00:00")
-    try:
-        parsed = datetime.fromisoformat(iso)
-    except ValueError:
-        raise ValueError(f"invalid --now value: {raw!r}") from None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.timestamp()
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        seconds = (parsed - EPOCH).total_seconds()
+        utc_datetime(seconds)
+    except (ValueError, OverflowError):
+        raise ValueError("invalid --now: use a representable UTC date or finite epoch seconds") from None
+    return seconds
 
 
 def iso_utc(timestamp: float) -> str:
-    return datetime.fromtimestamp(timestamp, tz=timezone.utc).strftime(
-        "%Y-%m-%dT%H:%M:%SZ")
+    return utc_datetime(timestamp).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def collect_findings(header: dict, payload: dict, now: float,
@@ -225,27 +234,27 @@ def collect_findings(header: dict, payload: dict, now: float,
             f"kid={kid!r} may enable path traversal or injection in key lookup")
 
     if secret_result.get("cracked"):
-        add("critical", f"weak HMAC secret cracked: {secret_result['secret']!r}",
-            f"matched {secret_result['label']} after "
-            f"{secret_result['tried']} candidate(s)")
+        add("critical", "weak HMAC secret matched",
+            "rotate the signing key; its value is withheld from this report")
     elif signature_verified is False:
         add("high", "signature does not match the provided secret",
             "either the token was tampered with or the wrong secret was given")
 
-    exp = None
-    if "exp" not in payload:
-        add("high", "token never expires", "no exp claim in the payload")
-    else:
-        exp = parse_numeric_date(payload.get("exp"))
-        if exp is None:
-            add("medium", "exp is not a numeric date", f"exp={payload.get('exp')!r}")
-        elif exp < now:
-            add("medium", "token expired", f"expired at {iso_utc(exp)}")
+    dates = {key: parse_numeric_date(payload[key]) for key in TIME_CLAIMS if key in payload}
+    for key, parsed_date in dates.items():
+        if parsed_date is None:
+            add("medium", f"{key} is not a numeric date", "expected representable UTC epoch seconds")
 
-    nbf = parse_numeric_date(payload.get("nbf"))
+    exp = dates.get("exp")
+    if "exp" not in dates:
+        add("high", "token never expires", "no exp claim in the payload")
+    elif exp is not None and now >= exp:
+        add("medium", "token expired", f"expired at {iso_utc(exp)}")
+
+    nbf = dates.get("nbf")
     if nbf is not None and nbf > now + FUTURE_SKEW_SECONDS:
         add("medium", "nbf is in the future", f"valid from {iso_utc(nbf)}")
-    iat = parse_numeric_date(payload.get("iat"))
+    iat = dates.get("iat")
     if iat is not None and iat > now + FUTURE_SKEW_SECONDS:
         add("medium", "iat is in the future", f"issued at {iso_utc(iat)}")
 
@@ -285,11 +294,10 @@ def analyze(token: str, secret: str | None, wordlist: str | None,
                 decoded["signing_input"], decoded["signature"], secret, alg)
         if not no_crack:
             secrets, label = load_secrets(wordlist)
-            info(f"dictionary attack with {len(secrets)} candidate secrets ({label})")
             cracked = crack_secret(decoded["signing_input"], decoded["signature"],
                                    alg, secrets)
-            secret_result = {"cracked": cracked is not None, "secret": cracked,
-                             "label": label, "tried": len(secrets)}
+            # Keep the legacy field null; never put signing material in a report.
+            secret_result.update(cracked=cracked is not None, label=label, tried=len(secrets))
 
     findings = collect_findings(header, payload, now, secret_result,
                                 signature_verified)
@@ -351,7 +359,7 @@ def render_report(report: dict) -> str:
         lines.append("  matches the provided secret: NO")
     secret_result = report["secret_check"]
     if secret_result.get("cracked"):
-        lines.append(f"  dictionary attack: CRACKED -> {secret_result['secret']!r}")
+        lines.append("  dictionary attack: CRACKED (key withheld)")
     elif secret_result.get("tried"):
         lines.append(f"  dictionary attack: not cracked "
                      f"({secret_result['tried']} candidates tried)")
@@ -365,13 +373,13 @@ def render_report(report: dict) -> str:
         if finding["detail"]:
             lines.append(f"             {finding['detail']}")
 
-    counts = report["summary"]
-    lines.append("")
-    lines.append("Summary: "
-                 f"{counts['critical']} critical, {counts['high']} high, "
-                 f"{counts['medium']} medium, {counts['low']} low, "
-                 f"{counts['info']} info")
+    lines.extend(["", render_summary(report["summary"])])
     return "\n".join(lines) + "\n"
+
+
+def render_summary(counts: dict) -> str:
+    return "Summary: " + ", ".join(
+        f"{counts[level]} {level}" for level in ("critical", "high", "medium", "low", "info"))
 
 
 def write_output(text: str, output: str | None) -> None:
@@ -398,6 +406,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                                       "(ISO-8601 or unix seconds; default: now)")
     parser.add_argument("-f", "--format", choices=("txt", "json"), default="txt",
                         help="output format (default: %(default)s)")
+    parser.add_argument("--summary-only", action="store_true",
+                        help="report severity counts without token metadata, claims or finding text")
     parser.add_argument("-o", "--output", help="write results to this file")
     args = parser.parse_args(argv)
     if not args.token.strip():
@@ -418,15 +428,20 @@ def main(argv: list[str] | None = None) -> int:
         warn(str(exc))
         return 2
 
-    info(f"analyzed {report['algorithm'] or 'unlabeled'} token, "
-         f"{len(report['claims'])} claims, "
-         f"{sum(report['summary'].values())} findings")
+    info(f"analysis complete: {sum(report['summary'].values())} findings")
 
     if args.format == "json":
-        text = json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+        public = {k: report[k] for k in ("tool", "version", "summary")} if args.summary_only else report
+        text = json.dumps(public, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    elif args.summary_only:
+        text = render_summary(report["summary"]) + "\n"
     else:
         text = render_report(report)
-    write_output(text, args.output)
+    try:
+        write_output(text, args.output)
+    except OSError as exc:
+        warn(f"cannot write report: {exc}")
+        return 2
 
     return 1 if report["summary"]["critical"] else 0
 

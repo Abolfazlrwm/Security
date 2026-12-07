@@ -26,6 +26,7 @@ import hashlib
 import hmac
 import http.server
 import json
+import os
 import re
 import shutil
 import socket
@@ -38,7 +39,13 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DIRBRUTE_DIR = REPO_ROOT / "dirbrute"
-DIRBRUTE_BIN = DIRBRUTE_DIR / "dirbrute"
+# Windows only executes binaries that carry the .exe suffix.
+DIRBRUTE_BIN = DIRBRUTE_DIR / ("dirbrute.exe" if os.name == "nt" else "dirbrute")
+PIPELINE_VERSION = re.search(
+    r'^TOOL_VERSION = "([^"]+)"',
+    (REPO_ROOT / "recon-pipeline" / "recon.py").read_text(encoding="utf-8"),
+    re.MULTILINE,
+).group(1)
 
 failures: list[str] = []
 
@@ -102,11 +109,16 @@ class DemoHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+class DemoServer(http.server.ThreadingHTTPServer):
+    # The default listen backlog of 5 makes Windows refuse concurrent scans.
+    request_queue_size = 128
+
+
 def start_server(docroot: Path) -> tuple[http.server.ThreadingHTTPServer, int]:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    server = http.server.ThreadingHTTPServer(
+    server = DemoServer(
         ("127.0.0.1", port), lambda *a, **kw: DemoHandler(*a, docroot=docroot, **kw)
     )
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -209,7 +221,7 @@ def test_pipeline(port: int, workdir: Path) -> None:
               and "grade F" in report)
         data = json.loads(reports[0].with_name("report.json").read_text())
         check("report.json carries version and findings",
-              data.get("version") == "1.3.0" and data["summary"]["findings"] == 13
+              data.get("version") == PIPELINE_VERSION and data["summary"]["findings"] == 13
               and "open_ports" in data["summary"])
 
         html_report = reports[0].with_name("report.html")
@@ -221,7 +233,7 @@ def test_pipeline(port: int, workdir: Path) -> None:
                   "<h2>Port scan</h2>" in page and "<h2>Web audit</h2>" in page)
             check("report.html is self-contained (no external assets)",
                   "<script" not in page and "<link" not in page
-                  and "cdn." not in page and "recon-pipeline 1.3.0" in page)
+                  and "cdn." not in page and f"recon-pipeline {PIPELINE_VERSION}" in page)
         else:
             check("report.html exists", False)
 
@@ -246,7 +258,8 @@ def test_jwt_analyzer() -> None:
                        "iat": 1735689600, "exp": 1924934400}, "secret123")
     proc = run([sys.executable, str(script), weak])
     check("weak HMAC secret is cracked", proc.returncode == 1
-          and "CRACKED" in proc.stdout and "'secret123'" in proc.stdout,
+          and "CRACKED" in proc.stdout and "CRITICAL" in proc.stdout
+          and "secret123" not in proc.stdout + proc.stderr,
           proc.stdout[-160:])
 
     none_token = make_token({"sub": "attacker", "role": "admin"}, "unused",

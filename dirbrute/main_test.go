@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -171,5 +173,59 @@ func TestKeepFiltering(t *testing.T) {
 func TestStatusKey(t *testing.T) {
 	if got, want := statusKey(200, int64(124)), "200:124"; got != want {
 		t.Errorf("statusKey = %q, want %q", got, want)
+	}
+}
+
+func writeWordlist(t *testing.T, words string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "words.txt")
+	if err := os.WriteFile(path, []byte(words), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestRunReportsFailedRequests(t *testing.T) {
+	// Dropping every connection makes each request fail at the transport level.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hijacker, ok := w.(http.Hijacker)
+		if !ok {
+			t.Error("response writer cannot be hijacked")
+			return
+		}
+		if conn, _, err := hijacker.Hijack(); err == nil {
+			conn.Close()
+		}
+	}))
+	defer server.Close()
+
+	var cfg config
+	args := []string{"-u", server.URL, "-w", writeWordlist(t, "admin\nlogin\n"), "-t", "2", "-q"}
+	if err := parseArgs(&cfg, args); err != nil {
+		t.Fatal(err)
+	}
+	err := run(&cfg)
+	if err == nil || !strings.Contains(err.Error(), "requests failed, results are incomplete") {
+		t.Fatalf("run() error = %v, want an incomplete-scan error", err)
+	}
+}
+
+func TestRunSucceedsWhenEveryRequestCompletes(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/admin" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	var cfg config
+	args := []string{"-u", server.URL, "-w", writeWordlist(t, "admin\nlogin\n"), "-t", "2", "-q"}
+	if err := parseArgs(&cfg, args); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(&cfg); err != nil {
+		t.Fatalf("run() error = %v, want nil", err)
 	}
 }

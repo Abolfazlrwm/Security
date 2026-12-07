@@ -17,3 +17,8 @@ dirbrute/dirbrute.exe
 reports/
 *.log
 .DS_Store
+
+# Local coverage measurements
+.coverage
+.coverage.*
+htmlcov/

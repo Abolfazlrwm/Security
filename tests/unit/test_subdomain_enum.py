@@ -5,11 +5,13 @@ Standard library only; run with: python -m unittest discover -s tests/unit
 """
 
 import importlib.util
+import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOOL_PATH = REPO_ROOT / "subdomain-enum" / "subdomain_enum.py"
@@ -96,6 +98,17 @@ class BuildReportTests(unittest.TestCase):
             subdomain_enum.write_output(report, str(out), as_json=False)
             self.assertEqual(out.read_text(encoding="utf-8"),
                              "alpha.example.com\nzebra.example.com\n")
+
+
+class CrtshParsingTests(unittest.TestCase):
+    def test_only_hostname_shaped_names_are_kept(self):
+        payload = [{"name_value": "www.example.com\n-x.example.com\nbad name.example.com\n"
+                                  "*.example.com\nok_1.example.com\nesc\x1b.example.com\n"
+                                  "example.com\nother.test"}]
+        response = io.BytesIO(json.dumps(payload).encode())
+        with patch.object(subdomain_enum.urllib.request, "urlopen", return_value=response):
+            names = subdomain_enum.query_crtsh("example.com", 1.0)
+        self.assertEqual(names, {"www.example.com", "ok_1.example.com"})
 
 
 if __name__ == "__main__":

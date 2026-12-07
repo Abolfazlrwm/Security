@@ -11,14 +11,14 @@ setup, the rules the codebase follows, and how releases are cut.
   is for education, CTFs and testing systems you own or are permitted
   to test.
 - **Standard library only.** The Python tools and the test harness must
-  run with a bare `python3` (3.8+); dirbrute must build with a plain
+  run with a bare `python3` (3.11+); dirbrute must build with a plain
   `go build`. If a feature truly needs a dependency, discuss it in an
   issue first.
 - Keep every tool a single self-contained file next to its wordlists.
 
 ## Development setup
 
-Requirements: Python 3.11+ (CI tests 3.11 and 3.12), Go 1.19+ (CI uses
+Requirements: Python 3.11+ (CI tests 3.11 through 3.14), Go 1.19+ (CI uses
 1.23) and GNU make.
 
 ```console
@@ -76,6 +76,27 @@ For Go, format with `gofmt` (hard tabs). On Windows set
 `git config --global core.autocrlf false` so CRLF never reaches the
 tree — CI enforces it. The full CI/CD pipeline is documented in
 [docs/actions.md](docs/actions.md).
+
+## Defensive report coverage
+
+JWT and web-audit report changes have a separate read-only GitHub Actions
+check on Linux (Python 3.11) and Windows (Python 3.13). Each tool must reach
+85% combined statement and branch coverage on its own. Tests use synthetic
+JWTs, mocked TLS responses, and a loopback HTTP fixture, not external targets.
+This check supplements the full test suite; it does not measure other tools.
+
+From the repo root, with a development virtual environment active:
+
+```console
+python -m pip install --only-binary=:all: --require-hashes --no-deps -r requirements/coverage.txt
+python -m coverage run --branch --include="*/jwt_analyzer.py,*/web_audit.py" -m unittest discover -s tests/unit -p test_jwt_analyzer.py
+python -m coverage run --append --branch --include="*/jwt_analyzer.py,*/web_audit.py" -m unittest discover -s tests/unit -p test_web_audit.py
+python -m coverage report --precision=1 --show-missing --fail-under=85 jwt-analyzer/jwt_analyzer.py
+python -m coverage report --precision=1 --show-missing --fail-under=85 web-audit/web_audit.py
+```
+
+Coverage is a development dependency only. No package installation is needed
+to run the applications or their unit tests without instrumentation.
 
 ## Cutting a release
 

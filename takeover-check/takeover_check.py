@@ -22,6 +22,7 @@ __version__ = "1.0.0"
 import argparse
 import concurrent.futures
 import json
+import re
 import socket
 import sys
 import time
@@ -268,11 +269,21 @@ def check_host(host: str, timeout: float) -> dict:
     return verdict
 
 
+def plain(value: object) -> str:
+    """One display line for untrusted data; control characters are escaped."""
+    text = re.sub(r"[\t\n\v\f\r]+", " ", str(value))
+    return "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
+        for char in text
+    )
+
+
 def render_line(result: dict) -> str:
     mark = VERDICT_MARKS[result["verdict"]]
     cname = f" (CNAME {result['cname']})" if result.get("cname") else ""
     service = f" -> {result['service']}" if result.get("service") else ""
-    return f"{mark} {result['host']}{service}{cname} {result['evidence']}".rstrip()
+    # Hosts, CNAME targets and evidence come from DNS and HTTP responses.
+    return plain(f"{mark} {result['host']}{service}{cname} {result['evidence']}").rstrip()
 
 
 def load_hosts(raw_hosts: list[str], file_path: str | None) -> list[str]:

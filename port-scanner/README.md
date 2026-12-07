@@ -5,7 +5,7 @@ covers the ports that matter most, `--ports` accepts arbitrary singles and
 ranges, and open ports are probed for a service banner. Scans run in a
 thread pool, so the default full pass finishes in a second or two.
 
-Uses only the Python standard library (3.8+).
+Uses only the Python standard library (3.11+).
 
 ## Features
 

@@ -20,7 +20,7 @@ and a failing phase never aborts the run — the report simply records why.
 
 ## Prerequisites
 
-- Python 3.8+
+- Python 3.11+
 - `make build` run once so the `dirbrute` binary exists (the pipeline falls
   back to `go run .` if `go` is on PATH, and degrades gracefully otherwise)
 
@@ -111,6 +111,20 @@ Markdown reports look like this:
 | `--skip-ports` | Skip the port scan phase | off |
 | `--skip-audit` | Skip the web audit phase | off |
 | `--phase-timeout` | Per-phase timeout in seconds | 600 |
+
+## Input validation and failure reporting
+
+- `--domain` and every `--hosts` entry must be a DNS name or an IPv4 address.
+  Names discovered through certificate transparency that are not shaped like
+  host names are skipped with a warning.
+- Targets are passed to the child tools after `--`, so a target can never be
+  interpreted as an option.
+- A child tool that fails, or writes an unreadable report, is shown as a scan
+  or audit error for that host instead of an empty result. Directory findings
+  collected before a dirbrute failure are kept and the scan is marked
+  incomplete.
+- Text from DNS, banners and HTTP responses is written to `report.md` with
+  control characters escaped and table pipes neutralized.
 
 ## Responsible use
 

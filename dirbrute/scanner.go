@@ -204,6 +204,9 @@ func run(cfg *config) error {
 		jobs         = make(chan candidate)
 		findings     = make(chan finding)
 		scanned      atomic.Int64
+		failed       atomic.Int64
+		failureOnce  sync.Once
+		firstFailure error
 		total        = len(candidates)
 		workers      sync.WaitGroup
 		collecting   sync.WaitGroup
@@ -230,7 +233,13 @@ func run(cfg *config) error {
 		go func() {
 			defer workers.Done()
 			for job := range jobs {
-				if status, size, reqErr := fetch(client, cfg, job.url); reqErr == nil && keep(cfg, status, size) {
+				status, size, reqErr := fetch(client, cfg, job.url)
+				if reqErr != nil {
+					// A failed request is not a miss: count it so an incomplete
+					// scan is never reported as a clean one.
+					failed.Add(1)
+					failureOnce.Do(func() { firstFailure = reqErr })
+				} else if keep(cfg, status, size) {
 					findings <- finding{url: job.url, status: status, size: size}
 				}
 				scanned.Add(1)
@@ -266,5 +275,9 @@ func run(cfg *config) error {
 	close(progressDone)
 
 	fmt.Fprintf(os.Stderr, "[x] %d/%d checked, %d findings\n", scanned.Load(), total, foundCount)
+	if count := failed.Load(); count > 0 {
+		return fmt.Errorf("%d of %d requests failed, results are incomplete (first error: %v)",
+			count, total, firstFailure)
+	}
 	return nil
 }

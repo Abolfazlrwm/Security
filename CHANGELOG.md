@@ -1,10 +1,38 @@
 # Changelog
 
 Each tool in this repo is versioned and released independently.
-Every entry below mirrors a published GitHub release (full release
+Each versioned entry below mirrors a published GitHub release (full release
 notes behind each link; dates are publish dates).
 
 Tools: `cve-lookup` · `dirbrute` · `hashcrack` · `jwt-analyzer` · `port-scanner` · `recon-pipeline` · `subdomain-enum` · `takeover-check` · `web-audit`
+
+## Unreleased
+
+- **jwt-analyzer**: key matches remain critical findings, but the key is
+  withheld from text and JSON. `secret_check.secret` is retained as null.
+  `--summary-only` reports counts without headers, claims or finding text.
+  A token expires at its `exp` instant; non-finite or unrepresentable time
+  claims are reported as findings.
+- **web-audit**: text files contain the report; JSON stdout contains a single
+  document. Certificate failures stop the audit before header collection,
+  insecure redirects are refused, and the report omits CSP values. Cookie
+  flags are assessed per response field, including cookies with expiry dates.
+  Non-finite `--timeout` values are rejected, and header values and
+  certificate errors are printed with control characters escaped.
+- **dirbrute**: a failed request is no longer counted as a miss. The scan
+  reports how many requests failed and exits 1 when results are incomplete.
+- **recon-pipeline**: targets reach the child tools after `--`; `--domain`,
+  `--hosts` and discovered names must be host names or IPv4 addresses. A
+  failed child tool or unreadable child report is shown as an error instead
+  of an empty, clean-looking result. Network text in `report.md` is escaped.
+- **subdomain-enum**: certificate transparency names that are not valid host
+  names are discarded before DNS verification.
+- **takeover-check**: output lines escape control characters from DNS and
+  HTTP data.
+- **Project**: actions are pinned to commit SHAs and workflow tokens default
+  to read-only. CI tests Python 3.11–3.14, runs the Go race detector on
+  Linux and the integration harness on Linux and Windows. The documented
+  Python floor is now the tested 3.11 rather than an untested 3.8.
 
 ## cve-lookup
 

@@ -7,13 +7,15 @@ protected, and does the server leak its version. Findings roll up into a
 0-100 score with a letter grade, plus stable JSON for
 [recon-pipeline](../recon-pipeline/).
 
-Uses only the Python standard library (3.8+).
+Uses only the Python standard library (3.11+).
 
 ## Features
 
 - **TLS certificate checks** — validity, days remaining, issuer; hostnames
   are verified with the standard SSL context, so mismatches and expired
-  certificates surface as `[x]` findings.
+  certificates surface as `[x]` findings. An unverified HTTPS target
+  gets 0/F; no headers are fetched and no redirect check is attempted.
+  HTTPS-to-HTTP downgrades are not followed.
 - **HTTP to HTTPS redirect check** — for HTTPS targets the tool also asks
   whether the plain-HTTP listener forwards to HTTPS.
 - **Six classic security headers** — HSTS, CSP, `X-Content-Type-Options`,
@@ -22,7 +24,10 @@ Uses only the Python standard library (3.8+).
 - **Disclosure checks** — version numbers in `Server` and the presence of
   `X-Powered-By` are flagged.
 - **Cookie flag audit** — `Secure`, `HttpOnly` and `SameSite` are checked
-  on every `Set-Cookie` header.
+  on each `Set-Cookie` field separately. Commas in expiry dates do not
+  split cookies. Findings name the cookie and missing flags or invalid
+  `SameSite` setting, not its value. CSP is reported by presence only so
+  the report does not copy its nonces or reporting URLs.
 - **Score + grade** — deterministic deductions (`-12` per missing header,
   `-20` no TLS, `-25` expired certificate, ...) produce a reproducible
   0-100 score and an A-F grade; `-f json` exposes everything.
@@ -46,6 +51,10 @@ $ python3 web_audit.py example.com --format json --output audit.json
 
 ## Output
 
+Without `--output`, stdout contains only the selected report: text by
+default, or a single JSON document with `--format json`. Progress and
+write errors go to stderr. With `--output`, stdout stays empty.
+
 ```text
 [+] TLS certificate valid (39 day(s) left, issued by SSL Corporation)
 [!] HTTP->HTTPS redirect: http:// does not redirect to https://
@@ -61,6 +70,10 @@ $ python3 web_audit.py example.com --format json --output audit.json
 
 The captured run against `example.com` (a server with a real certificate
 and none of the headers) is in [examples/web-audit/](../examples/web-audit/).
+
+Text taken from response headers and certificate errors is printed with control
+characters escaped (for example `\x1b`), so a hostile server cannot send
+escape sequences to your terminal.
 
 ## Scoring
 
