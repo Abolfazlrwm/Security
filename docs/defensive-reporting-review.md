@@ -57,26 +57,45 @@ branch coverage for jwt-analyzer and web-audit individually.
 
 | Check | Evidence |
 | --- | --- |
-| Python unit discovery | 185 tests passed on CPython 3.11.16 and 3.13.5 (Windows) |
+| Python unit discovery | 186 tests passed on CPython 3.11.16 and 3.13.5 (Windows) |
 | Integration harness | All 44 checks passed on Windows against the loopback demo server |
-| Go | `gofmt` clean; `go vet` and `go test` passed with Go 1.26.1 on Windows |
+| Go | `gofmt` clean; `go vet` and `go test` passed with Go 1.26.1 on Windows; after the wordlist fix each fuzz target ran 20 s locally (about 143,000 and 976,000 executions) without failures |
 | Workflows | actionlint 1.7.12 reported no findings across all six workflows |
 | Coverage gate | Linux and Windows CI: jwt-analyzer 86.5%, web-audit 89.6% |
+| Pull request CI | Every merged pull request (#5, #7, #8) passed all checks; #8 also ran CodeQL for Python and Go |
 
 Every fix has a regression test that failed before the change, using synthetic
 tokens, mocked responses, fixture processes or a loopback server; no external
 target was scanned. The Go race detector could not run locally (no 64-bit C
-compiler) and is delegated to Linux CI. Release binaries were not rebuilt.
+compiler) and runs in Linux CI.
 
-## Release decision and open items
+## Release status and open items
 
-Do not tag a production release from this branch until its CI run is green.
-jwt-analyzer's change is backward-incompatible for consumers that read the
-recovered key, so it warrants a major version bump and explicit approval.
-At review time `main` had 7 open CodeQL alerts: 4 concern code fixed on this
-branch and 3 flag MD5/SHA-1 test vectors in the hashcrack tests. 28 of the 31
-open Scorecard alerts concern unpinned actions and token permissions addressed
-here; Code-Review, CII Best Practices and Fuzzing remain. Secret scanning was
-disabled. A pattern check of 238 historical Git blobs found no common
-token/private-key formats; it cannot exclude other credentials. Operators
-should rotate any real signing key previously written into a full report.
+Released from `main` on 2026-12-07 after green CI:
+
+- **subdomain-enum v1.2.1** and **takeover-check v1.0.1**: binaries for Linux
+  x86-64, macOS arm64 and Windows x86-64 with checksums. Each Windows binary
+  was downloaded; its checksum and `--version` matched, and GitHub records a
+  SLSA v1 provenance attestation for it from `release.yml` at the release tag.
+  `gh attestation verify` could not initialize the Sigstore verifier on the
+  review machine, so the attestation signature was not verified locally.
+- **recon-pipeline v1.4.0**: source release.
+
+Not released, pending an explicit decision, and listed under Unreleased in the
+changelog: jwt-analyzer (backward-incompatible for consumers that read the
+recovered key; proposed 2.0.0), web-audit (an invalid certificate now scores
+0/F) and dirbrute (exits 1 when any request fails).
+
+Code scanning on `main` (`eed904e`) has no open CodeQL alerts. Alert #41 (TLS
+floor) was fixed in code. Five were dismissed with documented reasons: two flag
+the constant-null legacy `secret_check.secret` field, and three flag MD5 test
+vectors in the hashcrack tests. Four Scorecard process checks remain:
+Code-Review (needs approving reviews from a second maintainer), CII Best
+Practices (needs registration), SAST (5 of 29 recent commits analysed; rises as
+pull requests run CodeQL) and Fuzzing (Scorecard reports no fuzzer integration
+and does not detect the Go fuzz targets).
+
+Secret scanning is disabled. A pattern check of 238 historical Git blobs found
+no common token/private-key formats; it cannot exclude other credentials.
+Operators should rotate any real signing key previously written into a full
+jwt-analyzer report.
