@@ -84,6 +84,17 @@ def plain(value: object) -> str:
     )
 
 
+def secure_context() -> ssl.SSLContext:
+    """Certificate-verifying context with an explicit TLS 1.2 floor.
+
+    Recent Python builds already refuse TLS 1.0/1.1 by default; stating the
+    floor keeps the audit independent of the interpreter and OpenSSL build.
+    """
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
 class AuditRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Never follow a redirect out of HTTP(S) or downgrade an HTTPS request."""
 
@@ -206,7 +217,7 @@ def certificate_names(value: object) -> dict[str, str]:
 def tls_probe(host: str, port: int, timeout: float) -> TLSResult:
     """TLS handshake + certificate facts; verification stays enabled."""
     result: TLSResult = {"state": "none", "days_left": None, "subject": None, "issuer": None, "detail": ""}
-    context = ssl.create_default_context()
+    context = secure_context()
     try:
         with socket.create_connection((host, port), timeout=timeout) as sock, \
                 context.wrap_socket(sock, server_hostname=host) as tls:
@@ -350,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
     findings: list[dict] = []
     cookies: list[str] = []
     redirect: dict | None = None
-    fetch_ctx = ssl.create_default_context()
+    fetch_ctx = secure_context()
 
     if target["scheme"] == "https":
         tls = tls_probe(target["host"], target["port"], args.timeout)

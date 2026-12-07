@@ -154,6 +154,12 @@ class ScoreTests(unittest.TestCase):
 
 
 class TransportTrustTests(unittest.TestCase):
+    def test_contexts_verify_certificates_and_refuse_legacy_tls(self):
+        context = web_audit.secure_context()
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+        self.assertGreaterEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+
     def test_certificate_names_include_all_attributes_of_a_group(self):
         subject = ((("organizationName", "Example"), ("commonName", "fixture.invalid")),)
         self.assertEqual(web_audit.certificate_names(subject)["commonName"], "fixture.invalid")
