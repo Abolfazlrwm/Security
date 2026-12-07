@@ -71,6 +71,10 @@ write errors go to stderr. With `--output`, stdout stays empty.
 The captured run against `example.com` (a server with a real certificate
 and none of the headers) is in [examples/web-audit/](../examples/web-audit/).
 
+Text taken from response headers and certificate errors is printed with control
+characters escaped (for example `\x1b`), so a hostile server cannot send
+escape sequences to your terminal.
+
 ## Scoring
 
 | Finding | Deduction |

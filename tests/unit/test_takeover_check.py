@@ -106,6 +106,15 @@ class VerdictCoverageTests(unittest.TestCase):
 
 
 class RenderLineTests(unittest.TestCase):
+    def test_line_escapes_terminal_controls(self):
+        line = takeover_check.render_line({
+            "host": "blog.example.com", "cname": "x.example.net\x1b]8;;http://evil\x07",
+            "service": "", "verdict": "vulnerable", "evidence": "body\x9b2J",
+        })
+        for control in ("\x1b", "\x07", "\x9b"):
+            self.assertNotIn(control, line)
+        self.assertIn("x.example.net\\x1b]8;;http://evil\\x07", line)
+
     def test_line_contains_verdict_host_and_cname(self):
         line = takeover_check.render_line({
             "host": "blog.example.com", "cname": "x.github.io",

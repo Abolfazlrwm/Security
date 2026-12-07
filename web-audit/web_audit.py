@@ -75,6 +75,15 @@ def warn(message: str) -> None:
     print(f"[!] {message}", file=sys.stderr)
 
 
+def plain(value: object) -> str:
+    """One display line for untrusted data; control characters are escaped."""
+    text = re.sub(r"[\t\n\v\f\r]+", " ", str(value))
+    return "".join(
+        char if char.isprintable() else char.encode("unicode_escape").decode("ascii")
+        for char in text
+    )
+
+
 class AuditRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Never follow a redirect out of HTTP(S) or downgrade an HTTPS request."""
 
@@ -335,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     marks = {"ok": "[+]", "missing": "[!]", "warn": "[!]", "fail": "[x]", "info": "[*]"}
 
     def add_line(status: str, message: str) -> None:
-        lines.append(f"{marks[status]} {message}")
+        lines.append(f"{marks[status]} {plain(message)}")
 
     info(f"target: {target['display']} - authorized use only")
     findings: list[dict] = []

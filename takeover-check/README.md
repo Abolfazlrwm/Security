@@ -66,6 +66,10 @@ staging.example.com
 A captured run with all three verdict shapes is in
 [examples/takeover-check/](../examples/takeover-check/).
 
+Text taken from DNS answers and HTTP responses is printed with control
+characters escaped (for example `\x1b`), so a hostile server cannot send
+escape sequences to your terminal.
+
 ## How the fingerprints work
 
 ```python

@@ -266,6 +266,21 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, 2)
             fetch.assert_not_called()
 
+    def test_text_report_escapes_terminal_controls_from_headers(self):
+        headers = Message()
+        headers["Server"] = "nginx/1.0\x1b]0;owned\x07"
+        headers["X-Powered-By"] = "PHP\x9b31m"
+        page = {"ok": True, "status": 200, "headers": headers, "final_url": None, "error": ""}
+        stdout = io.StringIO()
+        with patch.object(web_audit, "fetch_page", return_value=page), \
+                redirect_stdout(stdout), redirect_stderr(io.StringIO()):
+            self.assertEqual(web_audit.main(["http://fixture.invalid"]), 0)
+        text = stdout.getvalue()
+        for control in ("\x1b", "\x07", "\x9b"):
+            self.assertNotIn(control, text)
+        self.assertIn("nginx/1.0\\x1b]0;owned\\x07", text)
+        self.assertIn("PHP\\x9b31m", text)
+
     def test_json_stdout_is_exactly_one_document(self):
         for ok in (True, False):
             with self.subTest(ok=ok):
